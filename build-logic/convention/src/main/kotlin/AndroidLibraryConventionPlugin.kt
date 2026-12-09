@@ -33,6 +33,9 @@ class AndroidLibraryConventionPlugin : Plugin<Project> {
                 lint {
                     warningsAsErrors = true
                     abortOnError = true
+                    // Test sources call platform APIs too (Keystore, KeyInfo); NewApi and the other
+                    // checks must see them, or a call above minSdk only fails on a device (design D12).
+                    checkTestSources = true
                     // Versions are pinned deliberately (design D9) and updated by Dependabot; these
                     // checks query remote repositories and would fail the build whenever a newer
                     // release is published.

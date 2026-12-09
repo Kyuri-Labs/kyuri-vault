@@ -194,6 +194,8 @@ Facts checked for this design (sources in the research notes of the change discu
     3. `compute` must then return `VaultError.Locked` and no secret;
     4. the test wakes and unlocks with `KEYCODE_WAKEUP`, `wm dismiss-keyguard` and `input text 1111`, then clears the PIN in `@After` with `locksettings clear --old 1111`.
   - If the emulator cannot be locked from the test on an API level, the test is skipped there with `assumeTrue` and a message, and the implementer reports it; it is not replaced by a mock.
+  - The flag is also read back from `KeyInfo.isUnlockedDeviceRequired()`, but only where that method exists: it was added in API 36.1 (`api-versions.xml`), so the check is guarded by `SDK_INT_FULL >= VERSION_CODES_FULL.BAKLAVA_1`. Below 36.1 the locked-device test above is the proof. The first CI run on API 36.0 failed with `NoSuchMethodError` because the guard was API 31; lint had not seen it because it skipped test sources.
+- **Lint on test sources:** the library convention sets `lint { checkTestSources = true }`, so `NewApi` and the other checks cover unit and instrumented test code of `:vault-sdk` and `:vault-sdk-r8test`. It reports the API 36.1 call above as an error. Enabling it also flagged `Thread.onSpinWait()` (API 33) in two JVM unit tests, replaced by `Thread.yield()` with the same waiting behavior.
 
 ## Risks / Trade-offs
 

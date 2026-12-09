@@ -93,7 +93,7 @@ class VaultKeyHolderTest {
         assertTrue(inside.await(10, TimeUnit.SECONDS))
         releaser.start()
         // Wait until the releaser is blocked on the lock; it cannot finish while the block runs.
-        while (releaser.state == Thread.State.RUNNABLE || releaser.state == Thread.State.NEW) Thread.onSpinWait()
+        while (releaser.state == Thread.State.RUNNABLE || releaser.state == Thread.State.NEW) Thread.yield()
         assertFalse(released.get())
         letGo.countDown()
         user.join(10_000)

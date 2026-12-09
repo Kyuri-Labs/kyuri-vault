@@ -140,7 +140,7 @@ class SecretValueTest {
                 closeReturned.set(true)
             }
         // Deterministic: wait until the closer is parked on the write lock, without sleeping.
-        while (closer.state != Thread.State.WAITING) Thread.onSpinWait()
+        while (closer.state != Thread.State.WAITING) Thread.yield()
 
         assertFalse(closeReturned.get(), "close returned while a read was running")
         letReaderFinish.countDown()

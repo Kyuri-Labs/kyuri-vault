@@ -90,8 +90,14 @@ class DeviceSecretKeyInstrumentedTest {
         runBlocking { deviceKey.create() }
         val info = keyInfo(checkNotNull(storedKey()))
         assertFalse(info.isUserAuthenticationRequired)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        // KeyInfo.isUnlockedDeviceRequired() exists only from API 36.1. Below it the flag is proven by its
+        // effect instead: aLockedDeviceGivesLockedAndNoSecret locks the device and expects VaultError.Locked.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.BAKLAVA &&
+            Build.VERSION.SDK_INT_FULL >= Build.VERSION_CODES_FULL.BAKLAVA_1
+        ) {
             assertTrue("setUnlockedDeviceRequired(true) must be recorded", info.isUnlockedDeviceRequired)
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             // Only where the device reports secure hardware is the level asserted (emulators are software-backed).
             if (info.securityLevel != android.security.keystore.KeyProperties.SECURITY_LEVEL_SOFTWARE) {
                 assertTrue(
