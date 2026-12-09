@@ -25,7 +25,7 @@ After an `EXPORT_BACKUP` re-authentication, the SDK SHALL export the vault to a 
 - **THEN** no partial file is left at the destination
 
 ### Requirement: Verified import
-The SDK SHALL decrypt and verify the whole backup before touching the vault, show the number of entries, and on confirmation add them in a single transaction, assigning new IDs on collisions. (RF-26, HU-23)
+The SDK SHALL decrypt and verify the whole backup before touching the vault, show the number of entries, and on confirmation add them in a single transaction, assigning new IDs on collisions. If the import is cancelled or the vault locks before the transaction commits, the vault SHALL be unchanged. (RF-26, HU-23; review H21)
 
 #### Scenario: Preview
 - **WHEN** a valid file and its correct password are provided
@@ -47,6 +47,10 @@ The SDK SHALL decrypt and verify the whole backup before touching the vault, sho
 - **WHEN** an imported entry has the same ID as an existing one
 - **THEN** it is imported with a new ID and `reassignedIds` counts it
 
+#### Scenario: Cancelled import
+- **WHEN** the caller is cancelled while the import transaction is running
+- **THEN** the cancellation propagates and no imported entry is in the vault
+
 ### Requirement: Only backup channel
 The app SHALL declare `allowBackup="false"` and data extraction rules that exclude everything, so the encrypted export is the only way data leaves the device. (RNF-06)
 
@@ -55,7 +59,7 @@ The app SHALL declare `allowBackup="false"` and data extraction rules that exclu
 - **THEN** no vault file is included
 
 ### Requirement: Full vault wipe
-After a `WIPE_VAULT` re-authentication and typing the exact phrase `BORRAR`, the SDK SHALL delete the database, `vault.keys` and the Keystore keys and move the state to `NotCreated`. (RF-27, HU-24)
+After a `WIPE_VAULT` re-authentication and typing the exact phrase `BORRAR`, the SDK SHALL delete the database, `vault.keys` and the Keystore keys, and move the state to `NotCreated`. Once started, the wipe SHALL NOT be cancellable. If it is interrupted by process death, the next start SHALL finish it and reach `NotCreated`. (RF-27, HU-24; review H21)
 
 #### Scenario: Successful wipe
 - **WHEN** the user re-authenticates and types `BORRAR`
@@ -64,3 +68,22 @@ After a `WIPE_VAULT` re-authentication and typing the exact phrase `BORRAR`, the
 #### Scenario: Wrong phrase
 - **WHEN** the phrase differs from `BORRAR`
 - **THEN** the app keeps the delete button disabled and `wipe` returns `ConfirmationMismatch`
+
+#### Scenario: Caller cancelled during wipe
+- **WHEN** the caller is cancelled after the wipe started
+- **THEN** the wipe still completes and the state is `NotCreated`
+
+#### Scenario: Process death during wipe
+- **WHEN** the process dies after `vault.keys` was deleted but before the database was deleted
+- **THEN** the next start deletes the remaining files and the state is `NotCreated`
+
+### Requirement: Interrupted export leaves nothing
+If an export fails, is cancelled or the vault locks during it, no file, partial or temporary, SHALL remain at the destination or in the app's storage. (RF-25, HU-22; review H15, H21)
+
+#### Scenario: Cancelled export
+- **WHEN** the caller is cancelled while entries are being encrypted
+- **THEN** the cancellation propagates, the temporary file is deleted and nothing is left at the destination
+
+#### Scenario: Lock during export
+- **WHEN** the vault locks while the export is running
+- **THEN** `export` returns `Failure(Locked)` and nothing is left at the destination

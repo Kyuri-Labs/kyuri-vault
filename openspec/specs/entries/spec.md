@@ -60,7 +60,7 @@ The SDK SHALL validate every draft with the rules of section 6 of the database d
 - **THEN** the report contains `ContentTooLong` and the app shows the current size
 
 ### Requirement: Vault list
-The SDK SHALL list all entries from most recently modified to oldest with name, type and a non-secret subtitle (username, `•••• 1234`, network security or none for notes), without decrypting any secret, responding in under 100 ms with 1,000 entries. (RF-10, HU-12, RNF-19)
+The SDK SHALL list all entries from most recently modified to oldest, showing name, type and a non-secret subtitle (username, `•••• 1234`, network security, or none for notes). It SHALL NOT decrypt any secret and SHALL respond in under 100 ms with 1,000 entries. The list SHALL be observable. While the vault is not `Unlocked`, the observed list SHALL be empty and the SDK SHALL NOT read the database for it; after unlocking, the list SHALL be emitted again. (RF-10, HU-12, RNF-19; review H09)
 
 #### Scenario: Ordering
 - **WHEN** an entry is edited
@@ -73,6 +73,14 @@ The SDK SHALL list all entries from most recently modified to oldest with name, 
 #### Scenario: Note content never listed
 - **WHEN** a note is in the list
 - **THEN** only its title is shown
+
+#### Scenario: Lock while observing
+- **WHEN** the vault locks while the app observes the list
+- **THEN** the observer receives an empty list, no error is raised and the database is not read until the next unlock
+
+#### Scenario: Unlock while observing
+- **WHEN** the vault is unlocked again while the same observer is still active
+- **THEN** the observer receives the current list
 
 ### Requirement: Search and filter
 The SDK SHALL search entries by name, and by username for Logins, case-insensitively, and SHALL filter by type, combinable with the search; it MUST NOT decrypt or search inside secrets. (RF-11, RF-12, HU-13)
