@@ -1,0 +1,11 @@
+# Shared detekt configuration, layered on top of the detekt defaults (buildUponDefaultConfig).
+style:
+  ForbiddenImport:
+    active: true
+    forbiddenImports:
+      - value: 'com.kyuri.vault.internal.*'
+        reason: 'The app must only use the public SDK API; com.kyuri.vault.internal is private to :vault-sdk.'
+
+naming:
+  FunctionNaming:
+    ignoreAnnotated: ['Composable']

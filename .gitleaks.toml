@@ -1,0 +1,5 @@
+# gitleaks configuration: the default rule set, with no allowlisted secrets.
+title = "Kyuri Vault gitleaks config"
+
+[extend]
+useDefault = true
