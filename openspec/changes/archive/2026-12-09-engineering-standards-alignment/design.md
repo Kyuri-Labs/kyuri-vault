@@ -64,7 +64,7 @@ CI and `verifyLocal` run the plain `detekt` task, which skips every rule that ne
 
 ### D5. Durable `vault.keys` (change 3)
 - Writes go through the platform `android.util.AtomicFile` (write a new file, `fsync`, rename). No new dependency.
-- Before each write, the current committed file is copied to `vault.keys.prev`, also atomically. A read that fails to parse or verify the current file tries `vault.keys.prev` before declaring `Unrecoverable(KEYS_FILE_CORRUPTED)`.
+- Before each write, the current committed file is copied to `vault.keys.prev`, also atomically. A read that cannot parse the current file (or finds an unsupported `format_version`) tries `vault.keys.prev` before declaring `Unrecoverable(KEYS_FILE_CORRUPTED)`. A file that parses but whose attempts MAC does not match, with a working MAC key, does **not** fall back: it applies the maximum wait (`pin-and-unlock` "MAC mismatch"), so corrupting the file cannot reset the counter.
 - *Alternative:* rely on AtomicFile's own legacy backup. Rejected: since API 30 it no longer keeps a backup after a successful commit, so a file corrupted later (not during a write) would have no fallback.
 
 ### D6. Lockout timing (change 3)
@@ -134,6 +134,7 @@ CI and `verifyLocal` run the plain `detekt` task, which skips every rule that ne
   - if they do, they replace `detekt`;
   - otherwise `detekt` stays alongside them.
   The result is recorded in `oss-tech-stack.md` §5.
+- *Outcome (task 2.3):* `detektMain` also reports rules without type resolution, so plain `detekt` was removed from CI and `verifyLocal`. `ForbiddenMethodCall` does not accept wildcards in detekt 2.0.0-alpha.7, so `android.util.Log.*` is written as the explicit list `v`, `d`, `i`, `w`, `e`, `wtf`, `println`.
 
 ### D13. API catalog and dump
 - `oss-sdk-api.md` already reflects the full target API of this change (requested by the user ahead of implementation). Its "Implementation status" table marks what exists in code.

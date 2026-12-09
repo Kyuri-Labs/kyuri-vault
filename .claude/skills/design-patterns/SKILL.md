@@ -12,7 +12,7 @@ Rule: a pattern is justified only by a concrete problem of this project. Name th
 | Pattern | Where | Problem it solves | Do NOT use it for |
 |---|---|---|---|
 | **Facade** | `KyuriVault` (entry point exposing `state` and sub-components) | The app needs one stable object; all internals stay behind it | Adding logic to the facade itself: it only wires components |
-| **State machine** | `VaultState` (`NotCreated`, `Locked`, `Unlocked`) | Every security rule depends on the vault state; illegal transitions must be impossible | Screen navigation state (that belongs to the app) |
+| **State machine** | `VaultState` (`Initializing`, `NotCreated`, `Locked`, `Unlocked`, `Unrecoverable`) | Every security rule depends on the vault state; illegal transitions must be impossible | Screen navigation state (that belongs to the app) |
 | **Typed result** | `VaultResult`/`VaultError`, `UnlockResult`, `ReAuthResult` (sealed) | Expected failures (wrong PIN, lockout, integrity) must be handled exhaustively and carry no internal details | Programming errors: those throw (`IllegalArgumentException`, `IllegalStateException`) |
 | **Repository** | `EntryRepository` over Room DAOs | Hides entities, encryption and transactions; the app sees domain models | Wrapping a single DAO call with no mapping or rule |
 | **Strategy** | `KdfParams` (PIN vs export), `SecurityPolicy`, internal `Argon2Engine` (argon2kt, Bouncy Castle as plan B), `VaultClock` | Interchangeable algorithms or rules chosen by configuration or tests | Variation that does not exist yet |

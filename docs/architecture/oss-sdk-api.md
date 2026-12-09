@@ -30,9 +30,9 @@ The catalog below is the target API. The versioned dump is `vault-sdk/api/vault-
 | Declaration | Since | Status | Notes |
 |---|---|---|---|
 | `KyuriVault` (interface) with `state: StateFlow<VaultState>` | `project-foundation` | In code | No sub-components yet. |
-| `KyuriVault.create(context: Context)` | `project-foundation` | In code | Single instance per process from `engineering-standards-alignment`; `VaultConfig` parameter added in change 2; `context` not used yet. |
+| `KyuriVault.create(context: Context)` | `project-foundation` | In code | Single instance per process; `VaultConfig` parameter added in change 2. |
 | `VaultState.NotCreated` | `project-foundation` | In code | |
-| `VaultState.Initializing` | `engineering-standards-alignment` | Planned (this change's tasks) | Initial value until the SDK has inspected the device. |
+| `VaultState.Initializing` | `engineering-standards-alignment` | In code | Initial value until the SDK has inspected the device. |
 | `VaultState.Locked`, `VaultState.Unlocked`, `Lockout` | `engineering-standards-alignment` | Planned (change 3) | `Lockout.until: Instant?` replaced by `waiting: Boolean`; countdown in `VaultSession.lockoutCountdown`. |
 | `VaultState.Unrecoverable`, `UnrecoverableReason`, `VaultSetup.resetUnrecoverable` | `engineering-standards-alignment` | Planned (change 3) | |
 | `VaultConfig` (without `clock`) | `engineering-standards-alignment` | Planned (change 2) | `VaultClock` is internal. |

@@ -54,7 +54,17 @@ Rules:
 - The ViewModel holds no `Context`, `Resources` or `View`; errors are typed and the UI maps them to `@StringRes`.
 - The stateless screen receives only state and lambdas; it is what previews and UI tests drive.
 - The ViewModel observes `vault.state`; when it becomes `Locked`, it closes every open `SecretValue`, `PinInput`, `EntryDraft` and `RevealedSecret` and discards unsaved form data (RF-05).
-- Navigation follows `vault.state` (`NotCreated` → creation, `Locked` → keypad, `Unlocked` → tabs); screens do not decide security.
+- Navigation follows `vault.state`; screens do not decide security:
+
+  | State | Screen |
+  |---|---|
+  | `Initializing` | Neutral splash, no text and no actions |
+  | `NotCreated` | Creation |
+  | `Locked` | Keypad |
+  | `Unlocked` | Tabs (Vault, Generator, Security) |
+  | `Unrecoverable` | Explanation, then destructive `setup.resetUnrecoverable` with the typed confirmation `"BORRAR"` ("DELETE"), then restore a backup or start empty |
+
+  The `when` over `VaultState` is exhaustive (no `else`), so a new state fails compilation instead of falling through.
 
 ## 2. Strings
 
@@ -92,4 +102,4 @@ Cover the error cases and limits from the spec scenarios, not just the happy pat
 - [ ] Matches the Figma page; deviations listed in the task report.
 - [ ] Strings in `values/` and `values-en/`; Lint green.
 - [ ] TalkBack pass done manually on an emulator, and semantics asserted in tests.
-- [ ] `./gradlew :app:testDebugUnitTest :app:lint detekt` green; `:app:connectedDebugAndroidTest` when an emulator is available.
+- [ ] `./gradlew :app:testDebugUnitTest :app:lint detektMain detektTest` green; `:app:connectedDebugAndroidTest` when an emulator is available.

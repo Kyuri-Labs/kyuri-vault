@@ -44,8 +44,8 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
-      - name: Lint, detekt and dependency guard
-        run: ./gradlew lint detekt checkForbiddenDependencies
+      - name: Lint, detekt (type resolution) and dependency guard
+        run: ./gradlew lint detektMain detektTest checkForbiddenDependencies
       - name: No INTERNET permission
         run: ./gradlew checkNoInternetPermission
   api-check:
@@ -101,7 +101,7 @@ jobs:
           path: |
             ~/.android/avd/*
             ~/.android/adb*
-          key: avd-${{ matrix.api-level }}-x86_64-google_apis
+          key: avd-v2-${{ matrix.api-level }}-x86_64-google_apis
       - name: Create AVD and generate snapshot for caching
         if: steps.avd-cache.outputs.cache-hit != 'true'
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0

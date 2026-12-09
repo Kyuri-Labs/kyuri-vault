@@ -35,7 +35,7 @@ The public API is everything in `com.kyuri.vault` and its public subpackages tha
 
 ```
 ./gradlew updateKotlinAbi
-./gradlew checkKotlinAbi :vault-sdk:testDebugUnitTest :vault-sdk:lint detekt :app:assembleDebug
+./gradlew checkKotlinAbi :vault-sdk:testDebugUnitTest :vault-sdk:lint detektMain detektTest :app:assembleDebug
 ```
 
 `checkKotlinAbi` must pass with the regenerated dump committed in the same change as the code and the documentation.

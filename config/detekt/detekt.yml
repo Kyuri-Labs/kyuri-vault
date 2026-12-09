@@ -5,6 +5,31 @@ style:
     forbiddenImports:
       - value: 'com.kyuri.vault.internal.*'
         reason: 'The app must only use the public SDK API; com.kyuri.vault.internal is private to :vault-sdk.'
+  # A layered config replaces the list, so detekt's default entries are repeated.
+  ForbiddenMethodCall:
+    active: true
+    excludes: ['**/test/**', '**/androidTest/**']
+    methods:
+      - reason: 'print does not allow you to configure the output stream. Use a logger instead.'
+        value: 'kotlin.io.print'
+      - reason: 'println does not allow you to configure the output stream. Use a logger instead.'
+        value: 'kotlin.io.println'
+      - reason: 'using `BigDecimal(Double)` can result in unexpected floating point precision behavior. Use `BigDecimal.valueOf(Double)` or `String.toBigDecimalOrNull()` instead.'
+        value: 'java.math.BigDecimal.<init>(kotlin.Double)'
+      - reason: 'using `BigDecimal(String)` can result in a `NumberFormatException`. Use `String.toBigDecimalOrNull()`'
+        value: 'java.math.BigDecimal.<init>(kotlin.String)'
+      - reason: 'It is marked as obsolete. Use `kotlin.time.measureTime` instead.'
+        value: 'kotlin.system.measureTimeMillis'
+      - reason: 'runBlocking blocks the calling thread. Use structured concurrency with an owned scope instead.'
+        value: 'kotlinx.coroutines.runBlocking'
+
+coroutines:
+  GlobalCoroutineUsage:
+    active: true
+  SuspendFunSwallowedCancellation:
+    active: true
+  InjectDispatcher:
+    active: true
 
 naming:
   FunctionNaming:

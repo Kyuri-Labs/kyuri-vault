@@ -24,7 +24,7 @@ Foundation only. The repository currently contains the build, the quality gates 
 ./gradlew verifyLocal
 ```
 
-`verifyLocal` runs every non-instrumented check of CI: `assembleDebug`, `testDebugUnitTest`, `lint`, `detekt`, `checkForbiddenDependencies`, `checkNoInternetPermission` and `checkKotlinAbi`. Instrumented tests (`connectedDebugAndroidTest`) need an emulator or device.
+`verifyLocal` runs every non-instrumented check of CI: `assembleDebug`, `testDebugUnitTest`, `lint`, `detektMain`, `detektTest` (detekt with type resolution), `checkForbiddenDependencies`, `checkNoInternetPermission` and `checkKotlinAbi`. Instrumented tests (`connectedDebugAndroidTest`) need an emulator or device.
 
 ## Documentation
 

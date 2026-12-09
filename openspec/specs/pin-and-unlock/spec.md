@@ -6,11 +6,11 @@ Vault creation with a 6-digit PIN, the app's own shuffled keypad, unlock with PI
 ## Requirements
 
 ### Requirement: Vault creation with a PIN
-On first launch the SDK SHALL create the vault only when the user enters a non-trivial 6-digit PIN, repeats it identically and acknowledges that it cannot be recovered. Creation SHALL generate the Vault Key, calibrate Argon2id, create the `kyuri_vault_pin_v1` Keystore HMAC key and write `vault.keys`. (RF-01, HU-01, RNF-02)
+On first launch the SDK SHALL create the vault only when the user enters a non-trivial 6-digit PIN, repeats it identically and acknowledges that it cannot be recovered. Creation SHALL generate the Vault Key, calibrate Argon2id, create the `kyuri_vault_pin_v1` Keystore HMAC key and write `vault.keys`, leaving the vault `Unlocked`. A cancelled or failed creation SHALL leave no key, file or database behind. (RF-01, HU-01, RNF-02)
 
 #### Scenario: Successful creation
 - **WHEN** the state is `NotCreated` and the user enters a valid PIN, repeats it identically and acknowledges the warning
-- **THEN** `setup.create` returns `Success`, `vault.keys` exists and the state is no longer `NotCreated`
+- **THEN** `setup.create` returns `Success`, `vault.keys` exists and the state is `Unlocked`
 
 #### Scenario: Confirmation mismatch
 - **WHEN** the confirmation differs from the PIN
@@ -23,6 +23,10 @@ On first launch the SDK SHALL create the vault only when the user enters a non-t
 #### Scenario: Vault already exists
 - **WHEN** `setup.create` is called and the vault already exists
 - **THEN** it returns `AlreadyCreated` and `vault.keys` is not modified
+
+#### Scenario: Creation cancelled
+- **WHEN** the caller is cancelled after the Keystore key was generated and before `vault.keys` was written
+- **THEN** the Keystore key is deleted, no `vault.keys` exists and the state is `NotCreated`
 
 ### Requirement: Trivial PIN rejection
 The SDK SHALL reject as trivial a PIN with all six digits equal, an ascending or descending sequence, a repeated pattern or a PIN from the most-common list, reporting the reason. (RF-01, HU-01, HU-21)
@@ -88,23 +92,23 @@ The SDK SHALL derive the KEK with Argon2id (64 MiB, 3 iterations, p=1) combined 
 - **THEN** `WrongPin` is returned with `attemptsBeforeLockout`, the app shows "PIN incorrecto" ("Wrong PIN"), clears the dots and shows a new layout
 
 ### Requirement: Staggered lockout after failed attempts
-After 5 consecutive failures the SDK SHALL block attempts for 30 s, then 1 min, 5 min, 15 min and 1 h from the 9th failure on. The counter and `lockout_until` SHALL persist in `vault.keys` protected by a MAC with a Keystore key; if the MAC does not match the maximum wait SHALL apply. The wait SHALL survive app restarts, device reboots and system clock rollbacks. (RF-04, HU-05)
+After 5 consecutive failures the SDK SHALL block attempts for 30 s, then 1 min, 5 min, 15 min and 1 h from the 9th failure on. The counter and the remaining wait SHALL persist in `vault.keys`, protected by a MAC with a Keystore key. If the MAC does not match, the maximum wait SHALL apply. (RF-04, HU-05)
 
 #### Scenario: Fifth failure
 - **WHEN** the 5th consecutive failure happens
-- **THEN** the next attempt returns `LockedOut` with a 30 s wait and the app disables the keypad with a countdown
+- **THEN** the next attempt returns `LockedOut` with a 30 s remaining wait and the app disables the keypad with a countdown
 
 #### Scenario: Increasing wait
 - **WHEN** the user keeps failing after each wait
 - **THEN** the waits are 1 min, 5 min, 15 min and 1 h
 
 #### Scenario: Restart during the wait
-- **WHEN** the app is closed or the device reboots during a wait
-- **THEN** the wait is still in force afterwards
+- **WHEN** the app is closed and reopened during a wait
+- **THEN** the wait is still in force with a remaining time no shorter than the real one
 
 #### Scenario: Clock rollback
 - **WHEN** the system time goes back during a wait
-- **THEN** the longest wait is kept
+- **THEN** the wait does not end earlier than it would have without the change
 
 #### Scenario: Tampered counter
 - **WHEN** the attempts MAC in `vault.keys` does not match
@@ -144,7 +148,12 @@ If the enrolled fingerprints or faces change, the SDK SHALL detect the key inval
 - **THEN** the app asks for the PIN explaining why, and offers to re-enable biometrics after a correct unlock
 
 ### Requirement: Automatic and manual lock
-The SDK SHALL lock the vault after the configured idle time (1 min by default), when the app stays in background longer than that time, and when the user taps the lock button at the bottom of the Vault screen. Locking SHALL zero the Vault Key and close revealed secrets; the app SHALL discard unsaved forms. (RF-05, RF-06, HU-06, RNF-04)
+The SDK SHALL lock the vault:
+- after the configured idle time (1 min by default);
+- when the app stays in background longer than that time;
+- when the user taps the lock button at the bottom of the Vault screen.
+
+Locking SHALL zero the Vault Key and every key derived from it, close revealed secrets and cancel operations that use the keys. The app SHALL discard unsaved forms. (RF-05, RF-06, HU-06, RNF-04)
 
 #### Scenario: Idle timeout
 - **WHEN** the configured time passes without interaction
@@ -152,7 +161,7 @@ The SDK SHALL lock the vault after the configured idle time (1 min by default), 
 
 #### Scenario: Background timeout
 - **WHEN** the app returns after being in background longer than the configured time
-- **THEN** the vault is locked
+- **THEN** the vault is locked before any vault content is shown
 
 #### Scenario: Manual lock
 - **WHEN** the user taps the lock button
@@ -160,4 +169,163 @@ The SDK SHALL lock the vault after the configured idle time (1 min by default), 
 
 #### Scenario: Memory cleared
 - **WHEN** the vault locks with a `RevealedSecret` and a `PinInput` open
-- **THEN** both and the Vault Key are zeroed
+- **THEN** both, the Vault Key and the database key are zeroed once the database is closed
+
+### Requirement: Vault state machine
+The SDK SHALL change `KyuriVault.state` only through the transitions in this requirement's scenarios:
+- creation opens the vault;
+- unlock;
+- lock (manual, idle, background or too many attempts);
+- wipe;
+- the end of a wait;
+- reset of an unrecoverable vault.
+
+(RF-01, RF-03, RF-05, RF-27, RF-28, HU-01, HU-04, HU-06; review H01)
+
+#### Scenario: Creation opens the vault
+- **WHEN** `setup.create` succeeds in `NotCreated`
+- **THEN** the state is `Unlocked`, so biometrics can be offered right away (HU-02)
+
+#### Scenario: Unlock
+- **WHEN** a correct PIN or a valid biometric is presented in `Locked`
+- **THEN** the state is `Unlocked`
+
+#### Scenario: Lock
+- **WHEN** the vault is locked manually, by idle time, by background time or by too many attempts in `Unlocked`
+- **THEN** the state is `Locked`
+
+#### Scenario: Wipe attempt while locked
+- **WHEN** the wipe attempt is reached with wipe enabled in `Locked`
+- **THEN** the state is `NotCreated`
+
+#### Scenario: Wipe while unlocked
+- **WHEN** a full wipe completes, or the wipe attempt is reached during re-authentication, in `Unlocked`
+- **THEN** the state is `NotCreated`
+
+#### Scenario: Wait ends
+- **WHEN** an active lockout wait ends while the state is `Locked`
+- **THEN** the state emits `Locked` with no active wait and the countdown emits `null`
+
+#### Scenario: Unrecoverable detected while locked
+- **WHEN** an unlock attempt finds one of the unrecoverable cases
+- **THEN** the state is `Unrecoverable` with that reason
+
+### Requirement: Operations in the wrong state
+An operation that is not valid in the current vault state SHALL leave the state unchanged and SHALL NOT count an attempt. (RF-01, RF-03, RF-05; review H01)
+
+#### Scenario: Lock when not unlocked
+- **WHEN** `session.lock()` is called in `NotCreated`, `Locked`, `Initializing` or `Unrecoverable`
+- **THEN** nothing changes and no error is raised
+
+#### Scenario: Unlock without a vault
+- **WHEN** `unlockWithPin` is called in `NotCreated`, `Initializing` or `Unrecoverable`
+- **THEN** it returns `Failure(InvalidState)` and no attempt is counted
+
+#### Scenario: Unlock when already unlocked
+- **WHEN** `unlockWithPin` is called in `Unlocked`
+- **THEN** it returns `Success` without deriving keys or touching the counter
+
+#### Scenario: Create when a vault exists
+- **WHEN** `setup.create` is called in `Locked` or `Unlocked`
+- **THEN** it returns `AlreadyCreated`
+
+### Requirement: Initialization state
+`KyuriVault.create` SHALL return without disk or Keystore access. The state SHALL start as `Initializing` while the SDK reads `vault.keys` and its preferences in the background, and then move to `NotCreated`, `Locked` or `Unrecoverable`. While `Initializing`, operations other than reading the state SHALL return `InvalidState`. (RNF-18, HU-01; review H02)
+
+#### Scenario: Fresh install
+- **WHEN** the vault is created on a device with no vault files
+- **THEN** `state` first holds `Initializing` and then `NotCreated`
+
+#### Scenario: Creation on the main thread
+- **WHEN** `KyuriVault.create` is called on the main thread with StrictMode detecting disk access as fatal
+- **THEN** it returns without any StrictMode violation
+
+#### Scenario: Existing vault with an active wait
+- **WHEN** the app starts while a lockout wait is still active
+- **THEN** `state` moves from `Initializing` to `Locked` with the active wait
+
+#### Scenario: Leftovers of an interrupted wipe
+- **WHEN** the vault loads and finds a database or Keystore keys but no `vault.keys` and no recovery copy
+- **THEN** it deletes the leftovers and the state is `NotCreated`
+
+### Requirement: Unrecoverable vault
+After trying the recovery copy of `vault.keys`, the SDK SHALL move to `Unrecoverable(reason)` when no PIN can ever open the vault: `KEYS_FILE_CORRUPTED`, `KEY_INVALIDATED` (Keystore PIN key lost) or `ATTEMPTS_MAC_UNVERIFIABLE` (attempts MAC key lost). A MAC mismatch with a working key, and transient errors, SHALL NOT lead there. (RF-26, RF-27; review H03)
+
+#### Scenario: Keys file corrupted
+- **WHEN** `vault.keys` and its recovery copy are both unreadable at start
+- **THEN** the state is `Unrecoverable(KEYS_FILE_CORRUPTED)`
+
+#### Scenario: PIN key lost
+- **WHEN** the Keystore PIN key is missing at start
+- **THEN** the state is `Unrecoverable(KEY_INVALIDATED)`
+
+#### Scenario: MAC key lost
+- **WHEN** the attempts MAC key is missing at start, so neither `vault.keys` nor its recovery copy can be verified
+- **THEN** the state is `Unrecoverable(ATTEMPTS_MAC_UNVERIFIABLE)`
+
+#### Scenario: MAC mismatch
+- **WHEN** the attempts MAC does not match but its Keystore key works
+- **THEN** the state is `Locked` with the maximum wait, not `Unrecoverable`
+
+#### Scenario: Transient Keystore error
+- **WHEN** the Keystore reports a temporary error while the vault loads
+- **THEN** the state is `Locked`, the next operation returns `Storage` and nothing is destroyed
+
+### Requirement: Reset of an unrecoverable vault
+The only exit from `Unrecoverable` SHALL be `setup.resetUnrecoverable(confirmation)`. It is valid only there and requires the wipe's typed confirmation (`BORRAR`). It **permanently destroys** the database, `vault.keys` and the Keystore keys, then moves to `NotCreated`. The app SHALL warn about the destruction first, then offer restoring a backup or an empty vault. (RF-26, RF-27, HU-23, HU-24; review H03)
+
+#### Scenario: Reset with the right confirmation
+- **WHEN** `resetUnrecoverable("BORRAR")` is called in `Unrecoverable`
+- **THEN** the database, `vault.keys` and Keystore keys are deleted and the state is `NotCreated`
+
+#### Scenario: Reset with a wrong confirmation
+- **WHEN** `resetUnrecoverable` is called with any other text
+- **THEN** it returns `ConfirmationMismatch` and nothing is deleted
+
+#### Scenario: Reset outside Unrecoverable
+- **WHEN** `resetUnrecoverable("BORRAR")` is called in `Locked` or `Unlocked`
+- **THEN** it returns `InvalidState` and nothing is deleted
+
+#### Scenario: Restore after reset
+- **WHEN** the user chooses to restore a backup after the reset
+- **THEN** the app runs vault creation with a new PIN and then the import flow
+
+### Requirement: Durable key file
+`vault.keys` SHALL be replaced atomically on every write, so that an interrupted write leaves either the previous content or the new complete content. A previous valid copy SHALL be kept until the new content is durable. It SHALL be used if the current file cannot be read. (RF-04, RF-23, RNF-02; review H12)
+
+#### Scenario: Interrupted write
+- **WHEN** the process dies while the failure counter is being written
+- **THEN** on restart `vault.keys` holds the previous or the new complete content, never a mix
+
+#### Scenario: Recovery copy used
+- **WHEN** the current `vault.keys` is corrupted and the recovery copy is valid
+- **THEN** the vault loads from the recovery copy and the state is `Locked`
+
+### Requirement: Lockout robust to reboots and time changes
+The SDK SHALL measure the remaining lockout wait with a monotonic clock and persist it, so that restarting the app, rebooting the device or changing the system date or time never ends a wait earlier than the real remaining time. (RF-04, HU-05; review H05)
+
+#### Scenario: Device reboot during the wait
+- **WHEN** the device reboots 10 s into a 5 min wait
+- **THEN** after the reboot attempts are still rejected and the remaining wait is at least 4 min 50 s
+
+#### Scenario: System time moved forward
+- **WHEN** the system time is moved forward by one day during a wait
+- **THEN** the wait does not end earlier than it would have without the change
+
+#### Scenario: System time moved back
+- **WHEN** the system time is moved back by one day during a wait
+- **THEN** the wait does not end earlier than it would have without the change
+
+### Requirement: Interaction tracking
+The app SHALL report user interaction to the SDK on touches and on text input, so that typing resets the idle timer. Reporting an interaction SHALL be cheap enough to call on every event. (RF-05, HU-06; review H19)
+
+#### Scenario: Typing counts as interaction
+- **WHEN** the user types in a note for longer than the idle time without touching the screen
+- **THEN** the vault does not lock while typing continues
+
+### Requirement: Lock check on return from background
+When the app returns from background, the SDK SHALL compare the time spent in background with the auto-lock time before any vault content is shown. This SHALL work even if the system froze the process and no timer could run. (RF-06, HU-06; review H19)
+
+#### Scenario: Frozen process
+- **WHEN** the system froze the app's process in background for longer than the auto-lock time and the user returns
+- **THEN** the vault is locked before any vault content is shown

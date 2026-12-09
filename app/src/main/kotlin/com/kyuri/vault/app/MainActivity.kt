@@ -40,6 +40,7 @@ private fun VaultPlaceholder(vault: KyuriVault) {
     val state = vault.state.collectAsStateWithLifecycle().value
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         when (state) {
+            VaultState.Initializing -> Unit
             VaultState.NotCreated -> Text(text = stringResource(R.string.vault_not_created))
         }
     }
