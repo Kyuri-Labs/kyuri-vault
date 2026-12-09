@@ -32,3 +32,4 @@ rootProject.name = "kyuri-vault"
 
 include(":app")
 include(":vault-sdk")
+include(":vault-sdk-r8test")

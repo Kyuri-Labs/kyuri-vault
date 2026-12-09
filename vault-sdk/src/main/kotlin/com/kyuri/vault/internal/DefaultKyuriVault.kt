@@ -2,6 +2,7 @@ package com.kyuri.vault.internal
 
 import android.content.Context
 import com.kyuri.vault.KyuriVault
+import com.kyuri.vault.VaultConfig
 import com.kyuri.vault.VaultState
 import com.kyuri.vault.internal.concurrency.VaultClock
 import com.kyuri.vault.internal.concurrency.VaultDispatchers
@@ -16,6 +17,7 @@ import java.io.File
 internal class DefaultKyuriVault(
     private val dispatchers: VaultDispatchers,
     @Suppress("unused") private val clock: VaultClock,
+    @Suppress("unused") private val config: VaultConfig,
     // Resolved on `io` inside initialize(): building the paths can create directories.
     private val vaultFiles: () -> VaultFiles,
 ) : KyuriVault {
@@ -39,14 +41,15 @@ internal class DefaultKyuriVault(
     }
 
     internal companion object {
-        fun create(applicationContext: Context): DefaultKyuriVault =
+        fun create(applicationContext: Context, config: VaultConfig): DefaultKyuriVault =
             DefaultKyuriVault(
                 dispatchers = VaultDispatchers.Platform,
                 clock = VaultClock.System,
+                config = config,
                 vaultFiles = {
                     VaultFiles(
                         keysFile = File(applicationContext.noBackupFilesDir, "vault.keys"),
-                        databaseFile = applicationContext.getDatabasePath("kyuri_vault.db"),
+                        databaseFile = applicationContext.getDatabasePath(config.databaseName),
                     )
                 },
             )

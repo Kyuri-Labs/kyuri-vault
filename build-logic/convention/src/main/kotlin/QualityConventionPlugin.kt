@@ -18,7 +18,7 @@ class QualityConventionPlugin : Plugin<Project> {
             extensions.configure<DetektExtension> {
                 buildUponDefaultConfig.set(true)
                 val configs = mutableListOf(configDir.file("detekt.yml"))
-                if (path == ":vault-sdk") configs += configDir.file("detekt-sdk.yml")
+                if (path == ":vault-sdk" || path == ":vault-sdk-r8test") configs += configDir.file("detekt-sdk.yml")
                 config.setFrom(configs)
                 source.setFrom(
                     "src/main/kotlin",

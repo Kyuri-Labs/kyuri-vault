@@ -40,15 +40,16 @@ Package rules:
 | KSP | 2.3.15 | For Room and Hilt. KSP is versioned independently of Kotlin since 2.3.0; verified 2026-12-09. |
 | Build Tools / NDK | 36.0.0 / 28.2.13676358 | AGP 9.5 defaults. |
 | Version catalog | `gradle/libs.versions.toml` | Single source of versions. |
-| Convention plugins | `build-logic/` | `kyuri.android.library`, `kyuri.android.application`, `kyuri.quality`. |
+| Convention plugins | `build-logic/` | `kyuri.android.library`, `kyuri.android.application`, `kyuri.quality`, `kyuri.coverage` (JaCoCo, section 5). |
 
 ## 3. SDK dependencies (`:vault-sdk`)
 
 | Function | Library | Version | Decision |
 |---|---|---|---|
 | Database | Room (`androidx.room`) | 2.8.5 | Room 2.x is used, not Room 3. Room 3 (`androidx.room3`) removes `SupportSQLite` and requires a `SQLiteDriver`, and SQLCipher currently integrates through `SupportOpenHelperFactory`. Migrating to Room 3 remains a future task. |
-| DB encryption | `net.zetetic:sqlcipher-android` | 4.11.0 as verified minimum on Maven Central; take the latest published 4.x when creating the project | It is Zetetic's new artifact. The old `android-database-sqlcipher` is being retired. Requires `androidx.sqlite:sqlite`. |
-| PIN and export KDF | `com.lambdapioneer.argon2kt:argon2kt` | 1.6.0 | MIT-licensed native Argon2 binding that uses direct buffers and allows overwriting secrets. |
+| DB encryption | `net.zetetic:sqlcipher-android` | 4.21.0 (latest on Maven Central, verified 2026-12-09) | It is Zetetic's new artifact. The old `android-database-sqlcipher` is being retired. Requires `androidx.sqlite:sqlite`. Added in change `encryption-and-keys`. |
+| PIN and export KDF | `com.lambdapioneer.argon2kt:argon2kt` | 1.6.0 (latest on Maven Central, verified 2026-12-09) | MIT-licensed native Argon2 binding that uses direct buffers and allows overwriting secrets. Added in change `encryption-and-keys`; its JNI classes are protected by `@androidx.annotation.Keep`. |
+| SQLite support API | `androidx.sqlite:sqlite` | 2.7.1 (latest stable 2.7.x on Google Maven, verified 2026-12-09) | Required by `sqlcipher-android` (at least 2.7.0). Declared explicitly so the version is pinned in the catalog. `implementation` of `:vault-sdk` only. |
 | Field encryption | `javax.crypto` + Android Keystore | Platform | AES-256-GCM, HKDF implemented on top of the provider's HMAC-SHA256. No third-party crypto libraries. |
 | Biometrics | `androidx.biometric:biometric` | 1.1.0 (stable) | 1.4.0-alpha is avoided because it is alpha. `BiometricPrompt` with `CryptoObject`. |
 | Concurrency | `kotlinx-coroutines` | 1.11.0 | `core` and `android`. |
@@ -64,7 +65,9 @@ SDK tests:
 | Mocks | MockK | Latest stable |
 | Network | `okhttp3:mockwebserver` | 5.4.0 |
 | Instrumented (Keystore, SQLCipher) | AndroidX Test + `androidx.test.ext:junit` | Latest stable |
+| Argon2id cross-check (instrumented) | `org.bouncycastle:bcprov-jdk18on` | 1.87 (latest on Maven Central, verified 2026-12-09); `androidTestImplementation` only, `checkForbiddenDependencies` fails if it reaches a shipped configuration |
 | Local Android | Robolectric | Only for what does not touch the real Keystore |
+| Coverage | JaCoCo through AGP | Gradle's default tool version (not pinned); see section 5 |
 
 ## 4. App dependencies (`:app`)
 
@@ -93,6 +96,8 @@ App rules:
 | ktlint (via Spotless) | — | Not used: detekt covers formatting. Fallback only if detekt 2 alpha breaks. |
 | ABI validation (built into the Kotlin Gradle plugin) | KGP 2.4.21 | `abiValidation()` in `:vault-sdk`. Tasks `checkKotlinAbi` (part of `check`) and `updateKotlinAbi`. Versioned dump `vault-sdk/api/vault-sdk.api` (JVM signature format); CI fails if the public API changes without updating it. Requires built-in Kotlin to be opted out (decision D7). |
 | `explicitApi()` | Strict | In `:vault-sdk`. |
+| JaCoCo | Gradle's default tool version (not pinned) | Coverage gate of `:vault-sdk` (RNF-15). `enableUnitTestCoverage` and `enableAndroidTestCoverage` on the debug build type; the `kyuri.coverage` convention registers `vaultSdkCoverageReport`, which merges the unit `.exec` and connected `.ec` data, and `vaultSdkCoverageVerification`, a `LINE` `COVEREDRATIO` minimum of 0.80 whose only exclusions are generated classes (`R`, `BuildConfig`, `*$WhenMappings`). The task runs no tests and fails if the instrumented data is missing, so it never passes on unit coverage alone. Measured when the gate was added: 96.07 % on API 30. Kover was rejected because it does not merge Android instrumented coverage, and the code that needs the Keystore, argon2kt or SQLCipher can only be covered on a device. |
+| R8 | Included in AGP | `:app` release is minified and shrunk (`isMinifyEnabled`, `isShrinkResources`), unsigned until change 5. `:vault-sdk` ships `consumer-rules.pro` (argon2kt and SQLCipher JNI keeps, deliberately duplicating the libraries' own rules, and `-assumenosideeffects` for `android.util.Log`); `:app` has no SDK rules. `:vault-sdk-r8test` proves the consumer rules (section 7). |
 | gitleaks | 8.30.1 | In CI (official binary, checksum verified) and as a pre-commit hook. |
 | Dependabot | — | Gradle and GitHub Actions, weekly. |
 | Dependency verification | `gradle/verification-metadata.xml` | Hashes of all artifacts. |
@@ -106,12 +111,15 @@ detekt rules (design D12 of `engineering-standards-alignment`). Several rules ne
 
 CI (GitHub Actions):
 
-1. `build`: compiles `:vault-sdk` and `:app`.
+1. `build`: `assembleDebug assembleRelease`; compiles `:vault-sdk` and `:app` and builds the minified, unsigned `:app` release.
 2. `test`: unit tests.
-3. `lint`: Android Lint, detekt with type resolution (`detektMain`, `detektTest`), `checkForbiddenDependencies` and a named step running `checkNoInternetPermission` (fails if the merged app manifest contains `android.permission.INTERNET`).
+3. `lint`: Android Lint, detekt with type resolution (`detektMain`, `detektTest`), `checkForbiddenDependencies`, `checkR8TestRules` (guards `vault-sdk-r8test/r8-test-rules.pro`) and a named step running `checkNoInternetPermission` (fails if the merged app manifest contains `android.permission.INTERNET`).
 4. `api-check`: `checkKotlinAbi`.
 5. `secrets`: gitleaks.
-6. `instrumented`: instrumented tests on an emulator (Keystore and SQLCipher) with API 30 and API 36.
+6. `instrumented`: instrumented tests on an emulator (Keystore, SQLCipher, argon2kt and the minified `:vault-sdk-r8test` APK) with API 30 and API 36.
+   - The test step creates a marker file as its first command. If the step fails and the marker does not exist (the emulator failed before any test started), an identical second step runs once. A failure after the marker exists is not retried, so flaky tests stay visible.
+   - On API 36 only, after the tests: `:vault-sdk:testDebugUnitTest` and `vaultSdkCoverageVerification` (combined unit and instrumented line coverage of `:vault-sdk` of at least 80 %), and the HTML and XML report is uploaded as the `sdk-coverage-report` artifact with `actions/upload-artifact` v7.0.2, pinned by commit SHA.
+   - Local command, with a device attached: `./gradlew :vault-sdk:testDebugUnitTest :vault-sdk:connectedDebugAndroidTest vaultSdkCoverageVerification`. `verifyLocal` stays non-instrumented, so it does not run the gate; it does run `assembleRelease` and `checkR8TestRules`.
 
 ## 6. Stack decisions and their reasons
 
@@ -131,7 +139,9 @@ CI (GitHub Actions):
 kyuri-vault/
 ├── app/                      # Compose UI, ViewModels, navigation
 ├── vault-sdk/                # Security, data and public API
-│   └── api/vault-sdk.api     # Versioned ABI dump (KGP ABI validation)
+│   ├── api/vault-sdk.api     # Versioned ABI dump (KGP ABI validation)
+│   └── consumer-rules.pro    # Keep rules shipped to consumers (argon2kt and SQLCipher JNI, Log stripping)
+├── vault-sdk-r8test/         # Test-only library: minified androidTest APK that proves the consumer rules
 ├── build-logic/              # Convention plugins
 ├── gradle/
 │   ├── libs.versions.toml
@@ -147,6 +157,13 @@ kyuri-vault/
 ```
 
 The product and architecture documents are versioned in `docs/`, so the documentation travels with the code.
+
+`:vault-sdk-r8test` (change `encryption-and-keys`, design D1) is a test-only Android library with no `main` sources and no public API:
+- Its `debug` build type minifies its androidTest (`androidTest { enableMinification = true }`) and sets `isDebuggable = false`, because R8 obfuscates only non-debuggable variants. Minifying the SDK's own androidTest would not work: R8 would treat the SDK as a reference library and ignore its consumer rules.
+- It depends on `:vault-sdk` and reaches the internal declarations through Kotlin friend paths (`-Xfriend-paths`) pointed at the SDK's compile jar, an AGP-internal path that fails loudly if AGP moves it.
+- Its rules file `r8-test-rules.pro` may only keep test classes and test frameworks (`com.kyuri.vault.r8test.**`, `org.junit.**`, `androidx.test.**`); the `checkR8TestRules` task enforces it.
+- The test runs Argon2id, AES-256-GCM and a SQLCipher open on the minified SDK and asserts that an SDK internal class is not found by its source name. A negative control showed that the argon2kt `@Keep` annotations and the `proguard.txt` of the SQLCipher AAR already protect those libraries, so the test proves that no app or test rule is needed; the SDK's own rules stay as deliberate, commented duplicates and the test is the guard if a dependency drops its protection.
+- `checkKotlinAbi` is disabled in this module.
 
 ## 8. Stack risks
 
@@ -169,17 +186,18 @@ The product and architecture documents are versioned in `docs/`, so the document
 
 ## 10. Deferred items
 
-These quality and security items are part of the stack but are not set up in change 1 (`project-foundation`), because there is nothing for them to act on yet. Each is assigned to the change where it starts to matter; that change's proposal must include it.
+These quality and security items are part of the stack but are not set up yet, because there is nothing for them to act on. Each is assigned to the change where it starts to matter; that change's proposal must include it.
 
 | Item | Requirement | Deferred to | Why then |
 |---|---|---|---|
-| Coverage gate (≥ 80 % of SDK lines, tool chosen there) | RNF-15 | Change 2 — encryption and keys | First real SDK code; a gate on an empty skeleton measures nothing. |
 | Dependency verification (`gradle/verification-metadata.xml`) | — (section 5) | Change 4 — entries and screens | Room, SQLCipher, argon2kt and Navigation are in by then, so the dependency set is mostly complete and the hash file stops changing on every change. |
 | SBOM (CycloneDX Gradle plugin) | — (section 5) | Change 5 — remaining features and first release | The SBOM is generated per release; there is no release before change 5. |
 | Release signing (keystore outside the repo, secrets in CI) | RNF-10 | Change 5 — remaining features and first release | Only needed to publish a signed APK; debug builds suffice until then. |
+| Full release smoke test on the minified app | RNF-08 | Change 3: on the minified app, create a vault and unlock it. Change 4: also read an entry | Creation and unlock arrive in change 3 and entries in change 4; before then there is no flow to run on the release build. |
 
-Moved earlier by `engineering-standards-alignment`:
+Done earlier than first planned:
 
-| Item | Requirement | Moved to | Why then |
+| Item | Requirement | Done in | Notes |
 |---|---|---|---|
-| R8 (`isMinifyEnabled` and `isShrinkResources` in `:app` release), `consumer-rules.pro` in `:vault-sdk` with the argon2kt and SQLCipher JNI keep rules, `-assumenosideeffects` stripping of `android.util.Log`, and tests on the release build (CI `assembleRelease` plus a smoke instrumented test on a minified variant that creates a vault, unlocks it and reads an entry) | RNF-08 | Change 2 — encryption and keys (was change 5) | Argon2id and SQLCipher arrive in change 2, and missing JNI keep rules only show up on a minified build, so the first native code is tested on release from the start. The `r8-analyzer` skill is installed then. |
+| Coverage gate (≥ 80 % of SDK lines, JaCoCo) | RNF-15 | Change `encryption-and-keys` (was change 2 — encryption and keys) | Done. Section 5 describes the tool and the CI job. |
+| R8 (`isMinifyEnabled` and `isShrinkResources` in `:app` release), `consumer-rules.pro` in `:vault-sdk` with the argon2kt and SQLCipher JNI keep rules, `-assumenosideeffects` stripping of `android.util.Log`, CI `assembleRelease`, and the minified `:vault-sdk-r8test` instrumented test of Argon2id, AES-GCM and the SQLCipher open | RNF-08 | Change `encryption-and-keys` (was change 5) | Done. Argon2id and SQLCipher arrive in this change, and missing JNI keep rules only show up on a minified build, so the first native code is tested on release from the start. The `r8-analyzer` skill is installed. The full smoke test above stays deferred. |

@@ -17,7 +17,15 @@ public interface KyuriVault {
          * initial inspection of the device runs in the background and [state] starts as
          * [VaultState.Initializing]. Only `context.applicationContext` is retained, so passing an
          * activity never leaks it, and every call returns the same instance.
+         *
+         * The first call fixes [config] for the process. A later call with an equal configuration (compared
+         * structurally) returns the same instance; one with a different configuration throws
+         * `IllegalStateException` and leaves the instance unchanged. That exception is a programming error,
+         * not a recoverable failure: do not catch it, fix the call site.
+         *
+         * @throws IllegalStateException if the vault was already created with a different [config].
          */
-        public fun create(context: Context): KyuriVault = VaultInstanceHolder.getOrCreate(context)
+        public fun create(context: Context, config: VaultConfig = VaultConfig()): KyuriVault =
+            VaultInstanceHolder.getOrCreate(context, config)
     }
 }

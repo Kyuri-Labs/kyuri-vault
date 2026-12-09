@@ -32,9 +32,30 @@ Keystore AES kyuri_vault_wrap_v1 (biometrics) ───────────�
                          info = "kyuri/db/v1"                 info = "kyuri/field/v1"
 ```
 
+**Construction** (implemented in `:vault-sdk` internals by change `encryption-and-keys`; the creation and unlock flows that call it arrive in change 3):
+
+| Value | Construction |
+|---|---|
+| `salt` | 16 bytes from `SecureRandom`, one per vault (stored in `vault.keys`, §2.1) |
+| `pin_secret` | Argon2id v0x13 over the PIN as ASCII digit bytes, `salt`, the policy `kdf` parameters, 32 bytes |
+| `device_secret` | Keystore HMAC-SHA256 (`kyuri_vault_pin_v1`) over `salt ‖ "kyuri/device/v1"` |
+| `KEK_pin` | HKDF-SHA256 (IKM = `pin_secret ‖ device_secret`, salt = `salt`, info = `"kyuri/kek-pin/v1"`, L = 32) |
+| `VK` | 32 bytes from `SecureRandom` |
+| wrapped VK | `0x01 ‖ IV(12) ‖ AES-256-GCM_KEK(VK, AAD = "kyuri/vk-wrap/v1") ‖ tag(16)`, 61 bytes |
+| DB key | HKDF-SHA256 (IKM = VK, salt = empty, info = `"kyuri/db/v1"`, L = 32) |
+| Field key | HKDF-SHA256 (IKM = VK, salt = empty, info = `"kyuri/field/v1"`, L = 32) |
+
+- Both secrets enter the KEK derivation, so neither the PIN alone nor the Keystore key alone produces the KEK.
+- HKDF is RFC 5869 extract-and-expand over `javax.crypto.Mac("HmacSHA256")`, implemented in the SDK and checked against the RFC vectors. No third-party crypto library is used.
+- Argon2id runs one derivation at a time per process (a process-wide semaphore), always with the validated policy parameters and never with lowered ones. If the memory cannot be allocated, the operation returns `VaultError.InsufficientMemory`.
+- Every AES-GCM encryption in the SDK (the VK wrap and every field) uses a new random 96-bit IV from `SecureRandom`. No SDK API accepts an IV from a caller, so a caller cannot repeat one.
 - The **VK** (256 random bits) only exists in memory while the vault is unlocked, and is overwritten with zeros on lock.
-- `kyuri_vault_pin_v1`: Keystore HMAC-SHA256 key, non-exportable, StrongBox if the device has it. It does not require user authentication, because it must be usable with the PIN. Without it the PIN is useless.
+- `kyuri_vault_pin_v1`: Keystore HMAC-SHA256 key, non-exportable, StrongBox if the device has it (the SDK tries StrongBox first and falls back to the TEE when it is unavailable). It does not require user authentication, because it must be usable with the PIN. Without it the PIN is useless.
+  - **Usable only while the device is unlocked.** The key is created with `setUnlockedDeviceRequired(true)`. Every legitimate use (creation, unlock, re-authentication, PIN change) happens with the user at an unlocked device, so no flow is lost. A process that keeps running while the phone is locked cannot ask the Keystore for device secrets: the SDK reports `VaultError.Locked` (not counted as a failed attempt) and returns no secret. This narrows the hooked-app risk below to the time the phone is unlocked.
+  - **Limitation:** on a device without a secure lock screen there is no locked state, so the flag has no effect. The key still works and this protection does not exist there. The Security screen recommends a screen lock (RF-22).
+  - A missing or permanently invalidated key is reported as `VaultError.KeyInvalidated`; other Keystore or provider errors as `VaultError.Storage(IO)`, which is treated as transient.
 - `kyuri_vault_wrap_v1`: AES-256-GCM, non-exportable, StrongBox if available, `setUserAuthenticationParameters(0, BIOMETRIC_STRONG)` and invalidation if the enrolled fingerprints change. If it is invalidated, the vault still opens with the PIN and re-enabling biometrics is offered.
+- **Residual risk (`SecretKeySpec`).** `javax.crypto.spec.SecretKeySpec` copies the key bytes it receives, and on Android its `destroy()` is not supported. The SDK wraps a key in a `SecretKeySpec` only for the duration of one operation and zeroes its own source arrays, but the copy inside the provider cannot be cleared from the SDK. This is accepted and documented, like the rooted-device risk below.
 - Argon2id here only makes each attempt more expensive. The real resistance comes from two things: the Keystore secret and the attempt limit.
 - The exported backup does **not** use the VK or the PIN: it is encrypted with a key derived with Argon2id from an export password of at least 12 characters.
 
@@ -61,7 +82,7 @@ Location: `noBackupFilesDir/vault.keys`. Versioned binary format (Protobuf or CB
 | `kdf_memory_kib` | int | Argon2id memory. Initial value: 65,536 (64 MiB), calibrated when creating the vault. |
 | `kdf_iterations` | int | Iterations. Initial value: 3. |
 | `kdf_parallelism` | int | Parallelism. Initial value: 1. |
-| `vk_wrapped_by_pin` | bytes | `IV(12) ‖ AES-GCM(KEK_pin, VK) ‖ tag(16)`. |
+| `vk_wrapped_by_pin` | bytes(61) | `0x01 ‖ IV(12) ‖ AES-256-GCM(KEK_pin, VK, AAD = "kyuri/vk-wrap/v1") ‖ tag(16)` (construction table in §2). |
 | `pin_hmac_alias` | string | Alias of the Keystore HMAC key (`kyuri_vault_pin_v1`). |
 | `vk_wrapped_by_biometric` | bytes? | Same, with the Keystore key. Null if biometrics are disabled. |
 | `keystore_alias` | string? | Alias of the biometric key. |
@@ -106,6 +127,7 @@ The DB key (HKDF, `info = "kyuri/db/v1"`) already has 256 bits. If it were passe
 - The array is held for the session and **zeroed after the database is closed** on lock (the close runs on the `io` dispatcher; the zeroing happens after it returns). The 32-byte DB key and the hex intermediate buffers are zeroed as soon as the array is built.
 - The salt stays in the SQLCipher file header (default); no plaintext header is needed.
 - The proof that the bytes are interpreted as a raw key, and the open-time measurement, are instrumented tests (§11).
+- Opening with a wrong key maps the SQLCipher error to `VaultError.Storage(DATABASE)`. A `SQLiteFullException` raised while opening currently maps to `Storage(DATABASE)` as well; it becomes `Storage(DISK_FULL)` with the Room open path of change 4.
 
 ## 3. Encrypted field format
 
@@ -118,8 +140,11 @@ All `*_enc` columns store a `BLOB` with this format:
 ```
 
 - `ver = 0x01`: AES-256-GCM with the Field key.
-- Random 96-bit IV, **new on every write**, including every edit.
+- Random 96-bit IV from `SecureRandom`, **new on every write**, including every edit. No SDK API takes an IV from a caller.
 - **AAD** = `entry_id ‖ ":" ‖ column_name ‖ ":" ‖ ver`. It prevents copying the blob from one entry to another, or from one column to another, without verification failing.
+  - `ver` in the AAD is the single byte `0x01` (the same value as the blob's first byte), not the text `"1"`.
+  - `entry_id` (a UUID) and `column_name` never contain `:`, so the AAD cannot be forged by moving the separator.
+- A tag, AAD or version mismatch, or a blob shorter than 29 bytes (1 + 12 + 16) or with an unknown `ver`, is reported as `VaultError.IntegrityFailure` before any plaintext is exposed.
 - The plaintext is encoded in UTF-8. In memory it is handled as `ByteArray`/`CharArray` and cleared after use.
 
 ## 4. Schema

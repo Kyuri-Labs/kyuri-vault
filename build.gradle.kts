@@ -4,11 +4,13 @@
 // every subproject that defines them (checkKotlinAbi only exists in :vault-sdk, for example).
 val verifyLocalTaskNames = setOf(
     "assembleDebug",
+    "assembleRelease",
     "testDebugUnitTest",
     "lint",
     "detektMain",
     "detektTest",
     "checkForbiddenDependencies",
+    "checkR8TestRules",
     "checkNoInternetPermission",
     "checkKotlinAbi",
 )

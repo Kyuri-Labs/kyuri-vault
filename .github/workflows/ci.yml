@@ -23,7 +23,8 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - name: Assemble
-        run: ./gradlew assembleDebug
+        # Release is minified with R8 and left unsigned (signing is a later change).
+        run: ./gradlew assembleDebug assembleRelease
   test:
     runs-on: ubuntu-latest
     steps:
@@ -45,7 +46,7 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - name: Lint, detekt (type resolution) and dependency guard
-        run: ./gradlew lint detektMain detektTest checkForbiddenDependencies
+        run: ./gradlew lint detektMain detektTest checkForbiddenDependencies checkR8TestRules
       - name: No INTERNET permission
         run: ./gradlew checkNoInternetPermission
   api-check:
@@ -113,7 +114,24 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: false
           script: echo "Generated AVD snapshot for caching."
-      - name: Instrumented tests
+      # Retry logic (design D2). The emulator can fail to boot before any test runs; that is an
+      # infrastructure failure worth one retry. A failing test is a real failure and must not be
+      # retried, so flaky tests stay visible.
+      #   1. Attempt 1 runs with continue-on-error. The first command of its script creates a
+      #      marker file in $RUNNER_TEMP, so the marker exists only if the emulator booted and the
+      #      script started (tests started right after).
+      #   2. "Check whether tests started" (runs only if attempt 1 failed) turns the marker into a step output.
+      #      Expressions cannot read files outside the workspace (hashFiles), so a shell step
+      #      does the test and writes started=true|false to $GITHUB_OUTPUT.
+      #   3. Attempt 2 (identical) runs only if attempt 1 failed AND started=false.
+      #   4. "Fail if tests failed" fails the job in the remaining cases: attempt 1 failed after
+      #      the marker existed (test failure, no retry) or attempt 2 failed (emulator failed twice
+      #      or tests failed on the retry).
+      #   Cases: boot ok + tests pass -> green. Boot fails, retry ok -> green. Boot fails twice ->
+      #   red. Test fails -> red, no retry.
+      - name: Instrumented tests (attempt 1)
+        id: attempt1
+        continue-on-error: true
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
           api-level: ${{ matrix.api-level }}
@@ -123,4 +141,52 @@ jobs:
           emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
           disable-animations: true
           emulator-boot-timeout: 900
-          script: ./gradlew connectedDebugAndroidTest
+          script: |
+            touch "$RUNNER_TEMP/tests-started"
+            ./gradlew connectedDebugAndroidTest
+      - name: Check whether tests started
+        id: marker
+        if: steps.attempt1.outcome == 'failure'
+        run: |
+          if [ -f "$RUNNER_TEMP/tests-started" ]; then
+            echo "started=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "started=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Instrumented tests (attempt 2, emulator failed before tests started)
+        id: attempt2
+        if: steps.attempt1.outcome == 'failure' && steps.marker.outputs.started == 'false'
+        continue-on-error: true
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ matrix.api-level }}
+          target: google_apis
+          arch: x86_64
+          force-avd-creation: false
+          emulator-options: -no-snapshot-save -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -camera-back none
+          disable-animations: true
+          emulator-boot-timeout: 900
+          script: |
+            touch "$RUNNER_TEMP/tests-started"
+            ./gradlew connectedDebugAndroidTest
+      - name: Fail if the instrumented tests failed
+        if: steps.attempt1.outcome == 'failure' && (steps.marker.outputs.started == 'true' || steps.attempt2.outcome != 'success')
+        run: |
+          echo "Instrumented tests failed."
+          exit 1
+      # SDK coverage gate (design D10), API 36 only. No emulator is needed here: both connected
+      # attempts above run with debug androidTest coverage enabled, and AGP pulls each device's
+      # coverage.ec into vault-sdk/build/outputs/code_coverage, inside the same workspace. The gate
+      # reruns the unit tests (cheap, up to date) to have their .exec, then merges unit and
+      # instrumented data. It runs only if the instrumented tests passed (attempt 1, or attempt 2
+      # after an emulator failure before any test started); the task fails if the .ec is missing.
+      - name: SDK coverage gate (line coverage >= 80 %, API 36 only)
+        if: matrix.api-level == 36 && (steps.attempt1.outcome == 'success' || steps.attempt2.outcome == 'success')
+        run: ./gradlew :vault-sdk:testDebugUnitTest vaultSdkCoverageVerification
+      - name: Upload SDK coverage report
+        if: always() && matrix.api-level == 36 && (steps.attempt1.outcome == 'success' || steps.attempt2.outcome == 'success')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sdk-coverage-report
+          path: vault-sdk/build/reports/jacoco/vaultSdkCoverageReport
+          if-no-files-found: ignore

@@ -23,6 +23,14 @@ abstract class CheckForbiddenDependenciesTask : DefaultTask() {
     @get:Input
     abstract val modulePath: Property<String>
 
+    /** Sentence appended to the failure message to explain why the dependency is forbidden here. */
+    @get:Input
+    abstract val hint: Property<String>
+
+    init {
+        hint.convention("Crypto, database and network libraries belong to :vault-sdk only.")
+    }
+
     @TaskAction
     fun check() {
         val forbidden = forbiddenGroups.get()
@@ -33,7 +41,7 @@ abstract class CheckForbiddenDependenciesTask : DefaultTask() {
         if (violations.isNotEmpty()) {
             throw GradleException(
                 "Forbidden dependencies declared in ${modulePath.get()}: ${violations.joinToString()}. " +
-                    "Crypto, database and network libraries belong to :vault-sdk only.",
+                    hint.get(),
             )
         }
     }

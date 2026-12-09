@@ -4,7 +4,173 @@ public abstract interface class com/kyuri/vault/KyuriVault {
 }
 
 public final class com/kyuri/vault/KyuriVault$Companion {
-	public final fun create (Landroid/content/Context;)Lcom/kyuri/vault/KyuriVault;
+	public final fun create (Landroid/content/Context;Lcom/kyuri/vault/VaultConfig;)Lcom/kyuri/vault/KyuriVault;
+	public static synthetic fun create$default (Lcom/kyuri/vault/KyuriVault$Companion;Landroid/content/Context;Lcom/kyuri/vault/VaultConfig;ILjava/lang/Object;)Lcom/kyuri/vault/KyuriVault;
+}
+
+public final class com/kyuri/vault/StorageProblem : java/lang/Enum {
+	public static final field DATABASE Lcom/kyuri/vault/StorageProblem;
+	public static final field DISK_FULL Lcom/kyuri/vault/StorageProblem;
+	public static final field IO Lcom/kyuri/vault/StorageProblem;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/kyuri/vault/StorageProblem;
+	public static fun values ()[Lcom/kyuri/vault/StorageProblem;
+}
+
+public final class com/kyuri/vault/VaultConfig {
+	public fun <init> ()V
+	public fun <init> (Lcom/kyuri/vault/policy/SecurityPolicy;Ljava/lang/String;)V
+	public synthetic fun <init> (Lcom/kyuri/vault/policy/SecurityPolicy;Ljava/lang/String;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Lcom/kyuri/vault/policy/SecurityPolicy;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun copy (Lcom/kyuri/vault/policy/SecurityPolicy;Ljava/lang/String;)Lcom/kyuri/vault/VaultConfig;
+	public static synthetic fun copy$default (Lcom/kyuri/vault/VaultConfig;Lcom/kyuri/vault/policy/SecurityPolicy;Ljava/lang/String;ILjava/lang/Object;)Lcom/kyuri/vault/VaultConfig;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getDatabaseName ()Ljava/lang/String;
+	public final fun getPolicy ()Lcom/kyuri/vault/policy/SecurityPolicy;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/kyuri/vault/VaultError {
+}
+
+public final class com/kyuri/vault/VaultError$AlreadyCreated : com/kyuri/vault/VaultError {
+	public static final field INSTANCE Lcom/kyuri/vault/VaultError$AlreadyCreated;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/VaultError$AuthTokenInvalid : com/kyuri/vault/VaultError {
+	public static final field INSTANCE Lcom/kyuri/vault/VaultError$AuthTokenInvalid;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/VaultError$BackupCorrupted : com/kyuri/vault/VaultError {
+	public static final field INSTANCE Lcom/kyuri/vault/VaultError$BackupCorrupted;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/VaultError$BackupUnsupportedVersion : com/kyuri/vault/VaultError {
+	public fun <init> (I)V
+	public final fun component1 ()I
+	public final fun copy (I)Lcom/kyuri/vault/VaultError$BackupUnsupportedVersion;
+	public static synthetic fun copy$default (Lcom/kyuri/vault/VaultError$BackupUnsupportedVersion;IILjava/lang/Object;)Lcom/kyuri/vault/VaultError$BackupUnsupportedVersion;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getVersion ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/VaultError$BackupWrongPassword : com/kyuri/vault/VaultError {
+	public static final field INSTANCE Lcom/kyuri/vault/VaultError$BackupWrongPassword;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/VaultError$ConfirmationMismatch : com/kyuri/vault/VaultError {
+	public static final field INSTANCE Lcom/kyuri/vault/VaultError$ConfirmationMismatch;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/VaultError$InsufficientMemory : com/kyuri/vault/VaultError {
+	public static final field INSTANCE Lcom/kyuri/vault/VaultError$InsufficientMemory;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/VaultError$IntegrityFailure : com/kyuri/vault/VaultError {
+	public static final field INSTANCE Lcom/kyuri/vault/VaultError$IntegrityFailure;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/VaultError$InvalidState : com/kyuri/vault/VaultError {
+	public static final field INSTANCE Lcom/kyuri/vault/VaultError$InvalidState;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/VaultError$KeyInvalidated : com/kyuri/vault/VaultError {
+	public static final field INSTANCE Lcom/kyuri/vault/VaultError$KeyInvalidated;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/VaultError$Locked : com/kyuri/vault/VaultError {
+	public static final field INSTANCE Lcom/kyuri/vault/VaultError$Locked;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/VaultError$NotFound : com/kyuri/vault/VaultError {
+	public static final field INSTANCE Lcom/kyuri/vault/VaultError$NotFound;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/VaultError$PinMismatch : com/kyuri/vault/VaultError {
+	public static final field INSTANCE Lcom/kyuri/vault/VaultError$PinMismatch;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/VaultError$Storage : com/kyuri/vault/VaultError {
+	public fun <init> (Lcom/kyuri/vault/StorageProblem;)V
+	public final fun component1 ()Lcom/kyuri/vault/StorageProblem;
+	public final fun copy (Lcom/kyuri/vault/StorageProblem;)Lcom/kyuri/vault/VaultError$Storage;
+	public static synthetic fun copy$default (Lcom/kyuri/vault/VaultError$Storage;Lcom/kyuri/vault/StorageProblem;ILjava/lang/Object;)Lcom/kyuri/vault/VaultError$Storage;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getProblem ()Lcom/kyuri/vault/StorageProblem;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/VaultError$UnrecoverableNotAcknowledged : com/kyuri/vault/VaultError {
+	public static final field INSTANCE Lcom/kyuri/vault/VaultError$UnrecoverableNotAcknowledged;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/kyuri/vault/VaultResult {
+}
+
+public final class com/kyuri/vault/VaultResult$Failure : com/kyuri/vault/VaultResult {
+	public fun <init> (Lcom/kyuri/vault/VaultError;)V
+	public final fun component1 ()Lcom/kyuri/vault/VaultError;
+	public final fun copy (Lcom/kyuri/vault/VaultError;)Lcom/kyuri/vault/VaultResult$Failure;
+	public static synthetic fun copy$default (Lcom/kyuri/vault/VaultResult$Failure;Lcom/kyuri/vault/VaultError;ILjava/lang/Object;)Lcom/kyuri/vault/VaultResult$Failure;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getError ()Lcom/kyuri/vault/VaultError;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/VaultResult$Success : com/kyuri/vault/VaultResult {
+	public fun <init> (Ljava/lang/Object;)V
+	public final fun component1 ()Ljava/lang/Object;
+	public final fun copy (Ljava/lang/Object;)Lcom/kyuri/vault/VaultResult$Success;
+	public static synthetic fun copy$default (Lcom/kyuri/vault/VaultResult$Success;Ljava/lang/Object;ILjava/lang/Object;)Lcom/kyuri/vault/VaultResult$Success;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getValue ()Ljava/lang/Object;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public abstract interface class com/kyuri/vault/VaultState {
@@ -22,5 +188,98 @@ public final class com/kyuri/vault/VaultState$NotCreated : com/kyuri/vault/Vault
 	public fun equals (Ljava/lang/Object;)Z
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/policy/AutoLockTimeout : java/lang/Enum {
+	public static final field MINUTES_15 Lcom/kyuri/vault/policy/AutoLockTimeout;
+	public static final field MINUTES_5 Lcom/kyuri/vault/policy/AutoLockTimeout;
+	public static final field MINUTE_1 Lcom/kyuri/vault/policy/AutoLockTimeout;
+	public static final field SECONDS_30 Lcom/kyuri/vault/policy/AutoLockTimeout;
+	public final fun getDuration-UwyO8pc ()J
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/kyuri/vault/policy/AutoLockTimeout;
+	public static fun values ()[Lcom/kyuri/vault/policy/AutoLockTimeout;
+}
+
+public final class com/kyuri/vault/policy/ClipboardTimeout : java/lang/Enum {
+	public static final field SECONDS_15 Lcom/kyuri/vault/policy/ClipboardTimeout;
+	public static final field SECONDS_30 Lcom/kyuri/vault/policy/ClipboardTimeout;
+	public static final field SECONDS_60 Lcom/kyuri/vault/policy/ClipboardTimeout;
+	public final fun getDuration-UwyO8pc ()J
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/kyuri/vault/policy/ClipboardTimeout;
+	public static fun values ()[Lcom/kyuri/vault/policy/ClipboardTimeout;
+}
+
+public final class com/kyuri/vault/policy/KdfParams {
+	public static final field Companion Lcom/kyuri/vault/policy/KdfParams$Companion;
+	public fun <init> (III)V
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun component3 ()I
+	public final fun copy (III)Lcom/kyuri/vault/policy/KdfParams;
+	public static synthetic fun copy$default (Lcom/kyuri/vault/policy/KdfParams;IIIILjava/lang/Object;)Lcom/kyuri/vault/policy/KdfParams;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getIterations ()I
+	public final fun getMemoryKiB ()I
+	public final fun getParallelism ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/policy/KdfParams$Companion {
+	public final fun getDEFAULT ()Lcom/kyuri/vault/policy/KdfParams;
+	public final fun getEXPORT_DEFAULT ()Lcom/kyuri/vault/policy/KdfParams;
+}
+
+public final class com/kyuri/vault/policy/SecurityPolicy {
+	public static final field Companion Lcom/kyuri/vault/policy/SecurityPolicy$Companion;
+	public fun <init> ()V
+	public synthetic fun <init> (IILjava/util/List;ILcom/kyuri/vault/policy/AutoLockTimeout;Lcom/kyuri/vault/policy/ClipboardTimeout;JJLcom/kyuri/vault/policy/KdfParams;Lcom/kyuri/vault/policy/KdfParams;IILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public synthetic fun <init> (IILjava/util/List;ILcom/kyuri/vault/policy/AutoLockTimeout;Lcom/kyuri/vault/policy/ClipboardTimeout;JJLcom/kyuri/vault/policy/KdfParams;Lcom/kyuri/vault/policy/KdfParams;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()I
+	public final fun component10 ()Lcom/kyuri/vault/policy/KdfParams;
+	public final fun component11 ()I
+	public final fun component2 ()I
+	public final fun component3 ()Ljava/util/List;
+	public final fun component4 ()I
+	public final fun component5 ()Lcom/kyuri/vault/policy/AutoLockTimeout;
+	public final fun component6 ()Lcom/kyuri/vault/policy/ClipboardTimeout;
+	public final fun component7-UwyO8pc ()J
+	public final fun component8-UwyO8pc ()J
+	public final fun component9 ()Lcom/kyuri/vault/policy/KdfParams;
+	public final fun copy-fLLorI4 (IILjava/util/List;ILcom/kyuri/vault/policy/AutoLockTimeout;Lcom/kyuri/vault/policy/ClipboardTimeout;JJLcom/kyuri/vault/policy/KdfParams;Lcom/kyuri/vault/policy/KdfParams;I)Lcom/kyuri/vault/policy/SecurityPolicy;
+	public static synthetic fun copy-fLLorI4$default (Lcom/kyuri/vault/policy/SecurityPolicy;IILjava/util/List;ILcom/kyuri/vault/policy/AutoLockTimeout;Lcom/kyuri/vault/policy/ClipboardTimeout;JJLcom/kyuri/vault/policy/KdfParams;Lcom/kyuri/vault/policy/KdfParams;IILjava/lang/Object;)Lcom/kyuri/vault/policy/SecurityPolicy;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAuthTokenTtl-UwyO8pc ()J
+	public final fun getDefaultAutoLock ()Lcom/kyuri/vault/policy/AutoLockTimeout;
+	public final fun getDefaultClipboardTimeout ()Lcom/kyuri/vault/policy/ClipboardTimeout;
+	public final fun getExportKdf ()Lcom/kyuri/vault/policy/KdfParams;
+	public final fun getFreeAttempts ()I
+	public final fun getKdf ()Lcom/kyuri/vault/policy/KdfParams;
+	public final fun getLockoutSchedule ()Ljava/util/List;
+	public final fun getMinExportPasswordLength ()I
+	public final fun getPinLength ()I
+	public final fun getRevealDuration-UwyO8pc ()J
+	public final fun getWipeAtAttempt ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/policy/SecurityPolicy$Companion {
+	public final fun getDEFAULT ()Lcom/kyuri/vault/policy/SecurityPolicy;
+	public final fun getMINIMUMS ()Lcom/kyuri/vault/policy/SecurityPolicy;
+}
+
+public final class com/kyuri/vault/secrets/SecretValue : java/lang/AutoCloseable {
+	public static final field Companion Lcom/kyuri/vault/secrets/SecretValue$Companion;
+	public fun close ()V
+	public final fun getLength ()I
+	public fun toString ()Ljava/lang/String;
+	public final fun useChars (Lkotlin/jvm/functions/Function1;)Ljava/lang/Object;
+}
+
+public final class com/kyuri/vault/secrets/SecretValue$Companion {
+	public final fun wrap ([C)Lcom/kyuri/vault/secrets/SecretValue;
 }
 

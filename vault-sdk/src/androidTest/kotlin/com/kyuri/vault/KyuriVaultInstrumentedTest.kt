@@ -12,6 +12,7 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -65,6 +66,17 @@ class KyuriVaultInstrumentedTest {
         val wrapper = ContextWrapper(context)
 
         assertSame(KyuriVault.create(context.applicationContext), KyuriVault.create(wrapper))
+    }
+
+    @Test
+    fun equalConfigurationReturnsTheSameInstanceAndADifferentOneThrows() {
+        val first = KyuriVault.create(context, VaultConfig(databaseName = "kyuri_test.db"))
+
+        assertSame(first, KyuriVault.create(context, VaultConfig(databaseName = "kyuri_test.db")))
+        assertThrows(IllegalStateException::class.java) {
+            KyuriVault.create(context, VaultConfig(databaseName = "other.db"))
+        }
+        assertSame(first, KyuriVault.create(context, VaultConfig(databaseName = "kyuri_test.db")))
     }
 
     private companion object {

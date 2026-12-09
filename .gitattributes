@@ -2,3 +2,6 @@
 gradlew text eol=lf
 *.bat text eol=crlf
 *.jar binary
+
+# Vendored test vectors must stay byte-identical (checksums in SOURCES.md).
+vault-sdk/src/test/resources/vectors/* -text
