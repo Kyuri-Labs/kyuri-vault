@@ -48,7 +48,7 @@ No task in this change touches keys, Keystore, PIN, KDF, encryption or attempts,
 - [x] 6.1 (implementer) Create `.github/workflows/ci.yml` with the six jobs of design D7, actions pinned to the SHAs listed there, `permissions: contents: read`, concurrency per ref, a named step "No INTERNET permission" running `checkNoInternetPermission` in the `lint` job, `checkKotlinAbi` in `api-check`, and the gitleaks binary verified by checksum in `secrets`; verify the YAML parses and, if `actionlint` is available, passes it
 - [x] 6.2 (implementer) Create `.github/dependabot.yml` for `gradle` and `github-actions`, weekly, ignoring `androidx.compose:compose-bom` `>= 2026.11.00` (design D9); verify the YAML parses
 - [x] 6.3 (orchestrator) Review the workflow: job names match the `quality-gates` spec, no secrets used, gitleaks scans full history, the INTERNET step is present
-- [ ] 6.4 Verification: `./gradlew verifyLocal` locally, then a pull request where all six jobs are green
+- [x] 6.4 Verification: `./gradlew verifyLocal` locally, then a pull request where all six jobs are green
 
 ## Workflow follow-up
 
