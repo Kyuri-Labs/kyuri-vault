@@ -1,0 +1,567 @@
+# `:vault-sdk` public API — Kyuri Vault OSS
+
+Document version: 0.1 · Scope: Open Source version for GitHub.
+
+Related documents: [Requirements](../product/oss-requirements.md) · [User stories](../product/oss-user-stories.md) · [Local database](oss-local-database.md)
+
+## 1. Boundary rules
+
+- `:app` depends only on the public API of `:vault-sdk` (artifact `kyu-vault-sdk`). Everything else is `internal` (RNF-11).
+- The SDK is compiled with `explicitApi()`. Operations that can fail return `VaultResult` or their own `sealed` type, never exceptions with internal details (RNF-12). Exceptions are only thrown for programming errors during configuration (`IllegalArgumentException` in `SecurityPolicy`).
+- The app never receives keys, encrypted blobs, Room entities or the PIN as a `String`. Secrets cross the boundary as `SecretValue` (a `CharArray` that is cleared when closed) and only after a valid re-authentication (`AuthToken`).
+- Every security rule is enforced inside the SDK, in a single place, according to `SecurityPolicy` (RNF-13). The app only decides how things look.
+- `suspend` functions switch threads on their own (`Dispatchers.IO` or `Default`). The app calls them from the main thread.
+- Base package: `com.kyuri.vault` (defined in `oss-tech-stack.md`). The subpackages of section 3 are public; `com.kyuri.vault.internal.*` is not.
+
+## Implementation status
+
+The catalog below is the target API. Only these declarations are public today; the versioned dump is `vault-sdk/api/vault-sdk.api`, checked by `./gradlew checkKotlinAbi` and regenerated with `./gradlew updateKotlinAbi`.
+
+| Declaration | Since | Notes |
+|---|---|---|
+| `KyuriVault` (interface) with `state: StateFlow<VaultState>` | `project-foundation` | No sub-components yet. |
+| `KyuriVault.create(context: Context)` | `project-foundation` | `VaultConfig` parameter added in a later change; `context` not used yet. |
+| `VaultState.NotCreated` | `project-foundation` | `Locked` and `Unlocked` added with create/unlock (change 3). |
+
+## 2. Component map
+
+| Public component | Responsibility | Requirements |
+|---|---|---|
+| `KyuriVault` | Entry point and global vault state | — |
+| `VaultSetup` | Create the vault and validate the initial PIN | RF-01, RF-02 |
+| `PinKeypad` | Shuffled or fixed keypad layout and PIN buffer | RF-03a, RF-03b, RNF-23 |
+| `VaultSession` | Unlock, manual and automatic lock, failed attempts | RF-03 to RF-07, RF-28 |
+| `ReAuthenticator` | One-off re-authentication that issues an `AuthToken` | RF-14, RF-15, RF-16 |
+| `EntryRepository` | List, search, create, edit and delete entries | RF-08 to RF-14, RF-17 |
+| `SecretAccess` | Reveal a secret with expiry | RF-15 |
+| `SecureClipboard` | Copy and clear the clipboard | RF-16 |
+| `PasswordGenerator` | Passwords, passphrases and strength | RF-18 to RF-21 |
+| `SecuritySettings` | Preferences, PIN change and biometrics | RF-05, RF-23, RF-24, RF-28 |
+| `SecurityStatusProvider` | Real encryption status for the Security screen | RF-22 |
+| `BackupManager` | Export and import `.kvault` | RF-25, RF-26 |
+| `VaultWiper` | Full wipe | RF-27 |
+| `PinnedHttpClientFactory` | SSL pinning demonstration | RNF-14 |
+
+## 3. Catalog
+
+### 3.1 Entry point — `com.kyuri.vault`
+
+```kotlin
+public interface KyuriVault {
+    public val state: StateFlow<VaultState>
+    public val setup: VaultSetup
+    public val keypad: PinKeypad
+    public val session: VaultSession
+    public val reAuth: ReAuthenticator
+    public val entries: EntryRepository
+    public val secrets: SecretAccess
+    public val clipboard: SecureClipboard
+    public val generator: PasswordGenerator
+    public val settings: SecuritySettings
+    public val status: SecurityStatusProvider
+    public val backup: BackupManager
+    public val wiper: VaultWiper
+
+    public companion object {
+        /** One instance per process. The app creates it in `Application.onCreate`. */
+        public fun create(context: Context, config: VaultConfig = VaultConfig()): KyuriVault
+    }
+}
+
+public data class VaultConfig(
+    val policy: SecurityPolicy = SecurityPolicy.DEFAULT,
+    val databaseName: String = "kyuri_vault.db",
+    val clock: VaultClock = VaultClock.System,
+)
+
+public sealed interface VaultState {
+    /** `vault.keys` does not exist: the app shows creation (HU-01). */
+    public data object NotCreated : VaultState
+    public data class Locked(
+        val biometricEnabled: Boolean,
+        val biometricInvalidated: Boolean,
+        val lockout: Lockout?,
+    ) : VaultState
+    public data object Unlocked : VaultState
+}
+
+public data class Lockout(
+    val failedAttempts: Int,
+    val until: Instant?,
+    val attemptsBeforeLockout: Int,
+    val wipeAtAttempt: Int?,
+)
+
+public interface VaultClock {
+    public fun now(): Instant
+    /** Monotonic, immune to system time changes. */
+    public fun elapsedRealtime(): Duration
+
+    public companion object { public val System: VaultClock }
+}
+```
+
+### 3.2 Policy — `com.kyuri.vault.policy`
+
+```kotlin
+public data class SecurityPolicy(
+    val pinLength: Int = 6,
+    val freeAttempts: Int = 5,
+    val lockoutSchedule: List<Duration> = listOf(30.seconds, 1.minutes, 5.minutes, 15.minutes, 1.hours),
+    val wipeAtAttempt: Int = 10,
+    val defaultAutoLock: AutoLockTimeout = AutoLockTimeout.MINUTE_1,
+    val defaultClipboardTimeout: ClipboardTimeout = ClipboardTimeout.SECONDS_30,
+    val revealDuration: Duration = 15.seconds,
+    val authTokenTtl: Duration = 30.seconds,
+    val kdf: KdfParams = KdfParams.DEFAULT,
+    val exportKdf: KdfParams = KdfParams.EXPORT_DEFAULT,
+    val minExportPasswordLength: Int = 12,
+) {
+    /** `init` rejects values below [MINIMUMS]: the app can tighten, never relax. */
+    public companion object {
+        public val DEFAULT: SecurityPolicy
+        public val MINIMUMS: SecurityPolicy
+    }
+}
+
+public data class KdfParams(val memoryKiB: Int, val iterations: Int, val parallelism: Int) {
+    public companion object {
+        public val DEFAULT: KdfParams          // 65 536 KiB, 3, 1
+        public val EXPORT_DEFAULT: KdfParams   // 262 144 KiB, 4, 1
+    }
+}
+
+public enum class AutoLockTimeout(public val duration: Duration) {
+    SECONDS_30(30.seconds), MINUTE_1(1.minutes), MINUTES_5(5.minutes), MINUTES_15(15.minutes)
+}
+
+public enum class ClipboardTimeout(public val duration: Duration) {
+    SECONDS_15(15.seconds), SECONDS_30(30.seconds), SECONDS_60(60.seconds)
+}
+```
+
+### 3.3 Creation and keypad — `com.kyuri.vault.setup`, `com.kyuri.vault.keypad`
+
+```kotlin
+public interface VaultSetup {
+    public fun validatePin(pin: PinInput): PinValidation
+    public fun biometricAvailability(): BiometricAvailability
+    /** Generates the VK, calibrates Argon2id, creates `kyuri_vault_pin_v1` and writes `vault.keys`. */
+    public suspend fun create(
+        pin: PinInput,
+        confirmation: PinInput,
+        acknowledgedUnrecoverable: Boolean,
+    ): VaultResult<Unit>
+}
+
+public sealed interface PinValidation {
+    public data object Valid : PinValidation
+    public data object Incomplete : PinValidation
+    public data class Trivial(val reason: TrivialPinReason) : PinValidation
+}
+
+public enum class TrivialPinReason { ALL_SAME, SEQUENCE, REPETITION, COMMON }
+
+public interface PinKeypad {
+    /** New layout on every keypad appearance: `SecureRandom` + Fisher–Yates. */
+    public fun newLayout(mode: KeypadMode): KeypadLayout
+    public fun newInput(): PinInput
+}
+
+public enum class KeypadMode { SHUFFLED, FIXED }
+
+public class KeypadLayout internal constructor(
+    public val mode: KeypadMode,
+    /** 10 elements: digit placed at each position, top to bottom and left to right. */
+    public val digits: List<Int>,
+)
+
+/** PIN buffer. Stores digits in a `CharArray` that is cleared on `close()` or after use. */
+public class PinInput internal constructor() : AutoCloseable {
+    public val length: Int
+    public val isComplete: Boolean
+    public fun append(digit: Int)
+    public fun removeLast()
+    public fun clear()
+    override fun close()
+}
+```
+
+### 3.4 Session and re-authentication — `com.kyuri.vault.session`
+
+```kotlin
+public interface VaultSession {
+    public suspend fun unlockWithPin(pin: PinInput): UnlockResult
+    /** `null` if biometrics are not active or were invalidated. */
+    public fun biometricUnlockRequest(): BiometricRequest?
+    public suspend fun unlockWithBiometric(result: BiometricPrompt.AuthenticationResult): UnlockResult
+    public fun lock(reason: LockReason = LockReason.MANUAL)
+    /** The app calls it on every touch; resets the idle timer. */
+    public fun onUserInteraction()
+    /** Remaining wait, for the countdown. Emits `null` when there is no active wait. */
+    public val lockoutCountdown: StateFlow<Duration?>
+}
+
+public sealed interface UnlockResult {
+    public data object Success : UnlockResult
+    public data class WrongPin(val attemptsBeforeLockout: Int, val attemptsBeforeWipe: Int?) : UnlockResult
+    public data class LockedOut(val until: Instant) : UnlockResult
+    public data object BiometricInvalidated : UnlockResult
+    /** The wipe attempt was reached (RF-28): the state moves to `NotCreated`. */
+    public data object VaultWiped : UnlockResult
+    public data class Failure(val error: VaultError) : UnlockResult
+}
+
+public enum class LockReason { MANUAL, IDLE_TIMEOUT, BACKGROUND_TIMEOUT, WIPED }
+
+/** What the app passes to `BiometricPrompt.authenticate`. */
+public class BiometricRequest internal constructor(
+    public val cryptoObject: BiometricPrompt.CryptoObject,
+    public val purpose: AuthPurpose?,
+)
+
+public enum class BiometricAvailability { AVAILABLE, NONE_ENROLLED, NOT_STRONG, NO_HARDWARE, UNAVAILABLE }
+
+public interface ReAuthenticator {
+    public fun biometricRequest(purpose: AuthPurpose): BiometricRequest?
+    public suspend fun withBiometric(purpose: AuthPurpose, result: BiometricPrompt.AuthenticationResult): ReAuthResult
+    /** Counts against the same attempt counter as unlocking. */
+    public suspend fun withPin(purpose: AuthPurpose, pin: PinInput): ReAuthResult
+}
+
+public sealed interface ReAuthResult {
+    public data class Granted(val token: AuthToken) : ReAuthResult
+    public data class WrongPin(val attemptsBeforeLockout: Int) : ReAuthResult
+    public data class LockedOut(val until: Instant) : ReAuthResult
+    public data class Failure(val error: VaultError) : ReAuthResult
+}
+
+/** Opaque, single-use, valid for `authTokenTtl` and only for its purpose. */
+public class AuthToken internal constructor() {
+    public val purpose: AuthPurpose
+    public val expiresAt: Instant
+}
+
+public enum class AuthPurpose {
+    REVEAL_SECRET, COPY_SECRET, EDIT_ENTRY, CHANGE_PIN, TOGGLE_BIOMETRIC,
+    TOGGLE_WIPE_ON_FAILURES, EXPORT_BACKUP, WIPE_VAULT,
+}
+```
+
+### 3.5 Entries — `com.kyuri.vault.entries`
+
+```kotlin
+public interface EntryRepository {
+    /** Does not decrypt secrets: uses only plaintext columns (RNF-19). */
+    public fun observeSummaries(query: EntryQuery = EntryQuery()): Flow<List<EntrySummary>>
+    public suspend fun getDetail(id: EntryId): VaultResult<EntryDetail>
+    public fun validate(draft: EntryDraft): ValidationReport
+    public suspend fun create(draft: EntryDraft): VaultResult<EntryId>
+    public suspend fun loadForEdit(id: EntryId, token: AuthToken): VaultResult<EntryDraft>
+    public suspend fun update(id: EntryId, draft: EntryDraft): VaultResult<Unit>
+    public suspend fun delete(id: EntryId): VaultResult<Unit>
+}
+
+@JvmInline public value class EntryId(public val value: String)
+
+public enum class EntryType { LOGIN, CARD, WIFI, NOTE }
+public enum class WifiSecurity { WPA3, WPA2, WEP, OPEN }
+
+public data class EntryQuery(val text: String = "", val type: EntryType? = null)
+
+public data class EntrySummary(
+    val id: EntryId,
+    val type: EntryType,
+    val name: String,
+    /** Username, `•••• 1234`, network security or `null` for notes. */
+    val subtitle: String?,
+    val createdAt: Instant,
+    val updatedAt: Instant,
+)
+
+public sealed interface EntryDetail {
+    public val id: EntryId
+    public val type: EntryType
+    public val name: String
+    public val createdAt: Instant
+    public val updatedAt: Instant
+
+    public data class Login(/* common */ val username: String?, val password: SecretRef) : EntryDetail
+    public data class Card(
+        /* common */ val holder: String, val last4: String, val expiry: CardExpiry,
+        val isExpired: Boolean, val number: SecretRef, val cvv: SecretRef,
+    ) : EntryDetail
+    public data class Wifi(/* common */ val security: WifiSecurity, val password: SecretRef?) : EntryDetail
+    public data class Note(/* common; name = title */ val content: SecretRef) : EntryDetail
+}
+
+/** Reference to a secret without its value. */
+public data class SecretRef(val entryId: EntryId, val field: SecretField)
+
+public enum class SecretField { LOGIN_PASSWORD, CARD_NUMBER, CARD_CVV, WIFI_PASSWORD, NOTE_CONTENT }
+
+public data class CardExpiry(val month: Int, val year: Int)
+
+/** What the app builds in the form. Secrets go as `SecretValue`. */
+public sealed interface EntryDraft : AutoCloseable {
+    public val type: EntryType
+    public data class Login(val name: String, val username: String?, val password: SecretValue) : EntryDraft
+    public data class Card(
+        val name: String, val holder: String, val number: SecretValue,
+        val expiry: String, val cvv: SecretValue,
+    ) : EntryDraft
+    public data class Wifi(val name: String, val security: WifiSecurity?, val password: SecretValue?) : EntryDraft
+    public data class Note(val title: String, val content: SecretValue) : EntryDraft
+}
+
+public data class ValidationReport(val errors: List<FieldError>, val warnings: List<FieldWarning>) {
+    public val canSave: Boolean
+}
+
+public data class FieldError(val field: DraftField, val error: ValidationError)
+public data class FieldWarning(val field: DraftField, val warning: ValidationWarning)
+
+public enum class DraftField {
+    NAME, USERNAME, PASSWORD, CARD_HOLDER, CARD_NUMBER, CARD_EXPIRY, CARD_CVV,
+    WIFI_SECURITY, WIFI_PASSWORD, NOTE_CONTENT,
+}
+
+/** Same codes as section 6 of the database document. */
+public enum class ValidationError {
+    NameRequired, NameTooLong, UsernameTooLong, PasswordRequired, PasswordTooLong, HolderRequired,
+    CardNumberInvalid, ExpiryInvalid, CvvInvalid, SecurityRequired, WifiPasswordRequired,
+    WifiPasswordInvalid, ContentRequired, ContentTooLong,
+}
+
+public enum class ValidationWarning { CardExpired, WepObsolete }
+```
+
+### 3.6 Secrets and clipboard — `com.kyuri.vault.secrets`
+
+```kotlin
+/** Sensitive value. Zeroed on `close()`; does not expose `toString()`. */
+public class SecretValue private constructor() : AutoCloseable {
+    public val length: Int
+    public inline fun <R> useChars(block: (CharArray) -> R): R
+    override fun close()
+    public companion object {
+        /** Copies `chars` and clears the original. */
+        public fun wrap(chars: CharArray): SecretValue
+    }
+}
+
+public interface SecretAccess {
+    public suspend fun reveal(ref: SecretRef, token: AuthToken): VaultResult<RevealedSecret>
+}
+
+/** Closes itself when reaching `expiresAt` or when the vault locks. */
+public class RevealedSecret internal constructor() : AutoCloseable {
+    public val value: SecretValue
+    public val expiresAt: Instant
+    public val isClosed: StateFlow<Boolean>
+    override fun close()
+}
+
+public interface SecureClipboard {
+    public val active: StateFlow<ClipboardTicket?>
+    public fun copyPlain(label: String, text: String): ClipboardTicket
+    public suspend fun copySecret(ref: SecretRef, token: AuthToken): VaultResult<ClipboardTicket>
+    /** For the Generator: no token required because the value is not stored. */
+    public fun copyGenerated(value: SecretValue): ClipboardTicket
+    /** Clears only if the clipboard still contains what the SDK copied. */
+    public fun clearNow()
+}
+
+public data class ClipboardTicket(val label: String, val clearsAt: Instant, val isSensitive: Boolean)
+```
+
+### 3.7 Generator — `com.kyuri.vault.generator`
+
+```kotlin
+public interface PasswordGenerator {
+    public fun generate(options: PasswordOptions): SecretValue
+    public fun generatePassphrase(options: PassphraseOptions): SecretValue
+    public fun strength(value: SecretValue): PasswordStrength
+}
+
+public data class PasswordOptions(
+    val length: Int = 20,               // 8..64
+    val uppercase: Boolean = true,
+    val lowercase: Boolean = true,
+    val digits: Boolean = true,
+    val symbols: Boolean = true,
+    val avoidAmbiguous: Boolean = false,
+) {
+    public val isValid: Boolean         // at least one set and length in range
+    public companion object {
+        /** Maximum 63 and printable ASCII only (WPA2/WPA3). */
+        public fun forWifi(base: PasswordOptions = PasswordOptions()): PasswordOptions
+    }
+}
+
+public data class PassphraseOptions(
+    val words: Int = 5,                 // 4..8, EFF list
+    val separator: PassphraseSeparator = PassphraseSeparator.HYPHEN,
+    val capitalize: Boolean = false,
+    val includeNumber: Boolean = true,
+)
+
+public enum class PassphraseSeparator(public val char: Char) { HYPHEN('-'), SPACE(' '), DOT('.'), UNDERSCORE('_') }
+
+public enum class PasswordStrength { WEAK, FAIR, STRONG, VERY_STRONG }
+```
+
+### 3.8 Settings and status — `com.kyuri.vault.settings`
+
+```kotlin
+public interface SecuritySettings {
+    public val preferences: StateFlow<SecurityPreferences>
+    public suspend fun setAutoLock(timeout: AutoLockTimeout): VaultResult<Unit>
+    public suspend fun setClipboardTimeout(timeout: ClipboardTimeout): VaultResult<Unit>
+    public suspend fun setWipeOnFailures(enabled: Boolean, token: AuthToken): VaultResult<Unit>
+    /** Re-wraps the VK with a new salt; does not re-encrypt entries. */
+    public suspend fun changePin(newPin: PinInput, confirmation: PinInput, token: AuthToken): VaultResult<Unit>
+    public fun biometricEnrollRequest(): BiometricRequest?
+    public suspend fun enableBiometric(result: BiometricPrompt.AuthenticationResult, token: AuthToken?): VaultResult<Unit>
+    public suspend fun disableBiometric(token: AuthToken): VaultResult<Unit>
+}
+
+public data class SecurityPreferences(
+    val autoLock: AutoLockTimeout,
+    val clipboardTimeout: ClipboardTimeout,
+    val biometricEnabled: Boolean,
+    val wipeOnFailures: Boolean,
+)
+
+public interface SecurityStatusProvider {
+    public suspend fun current(): SecurityStatus
+}
+
+public data class SecurityStatus(
+    val keyStorage: KeyStorage,
+    val cipher: String,                 // "AES-256-GCM"
+    val formatVersion: Int,
+    val kdf: KdfParams,
+    val biometric: BiometricAvailability,
+    val biometricEnabled: Boolean,
+    val screenshotsBlocked: Boolean,    // always true (RNF-05)
+)
+
+public enum class KeyStorage { STRONGBOX, TEE, SOFTWARE }
+```
+
+`token` in `enableBiometric` is `null` only right after creating the vault (HU-02); from Security it is mandatory.
+
+### 3.9 Backup and wipe — `com.kyuri.vault.backup`
+
+```kotlin
+public interface BackupManager {
+    public fun validateExportPassword(password: SecretValue, confirmation: SecretValue): ExportPasswordValidation
+    /** Writes to a temporary file and moves it at the end: never leaves a partial file. */
+    public suspend fun export(destination: Uri, password: SecretValue, token: AuthToken): VaultResult<ExportSummary>
+    /** Decrypts and verifies the whole file without touching the vault. */
+    public suspend fun inspect(source: Uri, password: SecretValue): VaultResult<BackupPreview>
+    /** Inserts everything in one transaction; new IDs if any collide. */
+    public suspend fun import(preview: BackupPreview): VaultResult<ImportSummary>
+}
+
+/** A password of ≥ 12 characters can never be equal to the 6-digit PIN. */
+public enum class ExportPasswordValidation { VALID, TOO_SHORT, MISMATCH }
+
+public data class ExportSummary(val entryCount: Int, val bytes: Long, val suggestedName: String)
+
+public class BackupPreview internal constructor() : AutoCloseable {
+    public val entryCount: Int
+    public val formatVersion: Int
+    public val createdAt: Instant
+    override fun close()
+}
+
+public data class ImportSummary(val imported: Int, val reassignedIds: Int)
+
+public interface VaultWiper {
+    /** Deletes the DB, `vault.keys` and the Keystore keys. Final state: `NotCreated`. */
+    public suspend fun wipe(confirmation: String, token: AuthToken): VaultResult<Unit>
+    public companion object { public const val CONFIRMATION_PHRASE: String = "BORRAR" }
+}
+```
+
+### 3.10 Results and errors — `com.kyuri.vault`
+
+```kotlin
+public sealed interface VaultResult<out T> {
+    public data class Success<T>(val value: T) : VaultResult<T>
+    public data class Failure(val error: VaultError) : VaultResult<Nothing>
+}
+
+public sealed interface VaultError {
+    public data object Locked : VaultError
+    public data object AlreadyCreated : VaultError
+    public data class AuthRequired(val purpose: AuthPurpose) : VaultError
+    public data object AuthTokenInvalid : VaultError        // expired, already used or for another purpose
+    public data object PinMismatch : VaultError
+    public data class WeakPin(val reason: TrivialPinReason) : VaultError
+    public data object UnrecoverableNotAcknowledged : VaultError
+    public data class Validation(val report: ValidationReport) : VaultError
+    public data object NotFound : VaultError
+    public data object KeyInvalidated : VaultError
+    public data object IntegrityFailure : VaultError        // GCM tag, AAD or attempts MAC check fails
+    public data class Storage(val problem: StorageProblem) : VaultError
+    public data class ExportPassword(val problem: ExportPasswordValidation) : VaultError
+    public data object BackupWrongPassword : VaultError
+    public data object BackupCorrupted : VaultError
+    public data class BackupUnsupportedVersion(val version: Int) : VaultError
+    public data object ConfirmationMismatch : VaultError
+}
+
+public enum class StorageProblem { DISK_FULL, IO, DATABASE }
+```
+
+### 3.11 Network (demonstration) — `com.kyuri.vault.network`
+
+```kotlin
+public object PinnedHttpClientFactory {
+    public fun create(pins: CertificatePins, base: OkHttpClient = OkHttpClient()): OkHttpClient
+}
+
+public data class CertificatePins(val host: String, val primary: String, val backup: String)
+```
+
+Only used in tests against MockWebServer (RNF-14). The OSS production flavor does not request `INTERNET` (RNF-07).
+
+## 4. Internal components
+
+They are not API. They are listed to know where each rule lives.
+
+| `internal` package | Content |
+|---|---|
+| `crypto` | `FieldCipher` (AES-256-GCM, AAD `entry_id:column:ver`), `KeyDerivation` (Argon2id + HKDF), `KdfCalibrator` |
+| `keystore` | `PinHmacKey` (`kyuri_vault_pin_v1`), `BiometricWrapKey` (`kyuri_vault_wrap_v1`), `AttemptsMacKey`, `KeyStorageInspector` |
+| `keys` | `VaultKeyHolder` (VK in memory, zeroed on lock), `VaultKeysFile` (`vault.keys`) |
+| `storage` | `VaultDatabase`, DAOs and Room entities (section 8 of the database document), `SqlCipherFactory` |
+| `policy` | `PolicyEnforcer`, `AttemptCounter`, `LockoutCalculator`, `TrivialPinRules`, `IdleTimer` |
+| `keypad` | `ShuffledLayoutFactory` (Fisher–Yates with `SecureRandom`) |
+| `generator` | `CharsetSampler` (no modulo bias), `EffWordList`, `EntropyEstimator` |
+| `backup` | `KvaultWriter`, `KvaultReader`, `KvaultFormat` |
+| `session` | `AuthTokenRegistry`, `ProcessLifecycleWatcher` (lock when going to background) |
+
+## 5. What the app does
+
+- Creates a single `KyuriVault` in `Application` and injects it into the ViewModels.
+- Enables `FLAG_SECURE` on the `Activity` (RNF-05) and detects TalkBack to request `KeypadMode.FIXED` (RNF-23).
+- Shows `BiometricPrompt` with the `BiometricRequest` provided by the SDK and returns the result to it.
+- Navigates according to `KyuriVault.state`: `NotCreated` → creation, `Locked` → keypad, `Unlocked` → bar with Vault, Generator and Security.
+- Renders forms, errors (`ValidationReport`), countdowns (`lockoutCountdown`, `RevealedSecret.expiresAt`, `ClipboardTicket.clearsAt`) and confirmation dialogs.
+- Closes every `SecretValue`, `PinInput`, `EntryDraft`, `RevealedSecret` and `BackupPreview` when it stops using it.
+- Never converts a `SecretValue` into a `String` outside the `TextField` that displays it.
+
+## 6. Contract tests
+
+| Test | Type | Verifies |
+|---|---|---|
+| Public surface | Unit | `binary-compatibility-validator` detects any change in the API. |
+| No type leaks | Unit | No public signature exposes `ByteArray`, `SecretKey`, Room entities or `Cipher`. |
+| Single-use token | Unit | Using an `AuthToken` twice, expired or for another purpose returns `AuthTokenInvalid`. |
+| Lock clears memory | Instrumented | After `lock()`, open `RevealedSecret` and `PinInput` instances are zeroed. |
+| Minimum policy | Unit | `SecurityPolicy` with values below `MINIMUMS` throws `IllegalArgumentException`. |
+| Safe `toString()` | Unit | `SecretValue`, `PinInput` and `AuthToken` do not print their content. |

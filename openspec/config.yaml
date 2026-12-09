@@ -1,0 +1,100 @@
+schema: spec-driven
+
+# Project context: constraints that guide every OpenSpec artifact.
+# Source: CLAUDE.md and docs/architecture/multi-agent-workflow.md. Update this when they change.
+context: |
+  Project: Kyuri Vault, a secure vault for Android in Kotlin (Kyuri brand).
+  OSS version first (GitHub, MIT license, portfolio). A Store version will exist later;
+  it is out of scope for every artifact here.
+
+  Language: every artifact (proposal, design, specs, tasks), all documentation, code,
+  comments, commit messages and pull requests are in English. Exception: app UI strings
+  are Spanish first (`values/`) with English as second language (`values-en/`); when an
+  artifact quotes a UI text it keeps the Spanish text in quotes followed by its English
+  translation. Conversation with the user is in Spanish.
+
+  Architecture (RNF-11, RNF-12, RNF-13):
+  - `:vault-sdk` contains ALL security logic: keys, encryption, database, PIN, attempts,
+    clipboard, generator, backup. `:app` is UI only (Compose, Hilt, Navigation) and ViewModels.
+  - The app never imports `com.kyuri.vault.internal.*` and declares no encryption,
+    database or network dependencies.
+  - SDK with strict `explicitApi()` and the Kotlin Gradle plugin ABI validation
+    (dump under `vault-sdk/api/`, tasks `checkKotlinAbi` / `updateKotlinAbi`). Typed results (`VaultResult`, `sealed`), no
+    exceptions carrying internal details.
+  - Security rules enforced in a single place according to `SecurityPolicy`; the app may
+    tighten them, never relax them below `MINIMUMS`.
+  - Root package `com.kyuri.vault`; app in `com.kyuri.vault.app`; minSdk 30,
+    targetSdk/compileSdk 37.
+
+  Closed decisions (changing them requires explicit user confirmation):
+  - Unlock with a 6-digit PIN on an own keypad with shuffled digits
+    (SecureRandom + Fisher–Yates) and confirmation with ✓. No long-password alternative.
+  - Key hierarchy: PIN → Argon2id (64 MiB, 3 iterations, p=1) + Keystore HMAC secret →
+    KEK → Vault Key → HKDF for SQLCipher and for per-field encryption
+    (AES-256-GCM, AAD `entry_id:column:ver`).
+  - Staggered wait after 5 failures; counter with a MAC in `vault.keys`; wipe after 10
+    failures is optional and off by default.
+  - Exported backup with its own password (≥ 12 characters, never the PIN) and an
+    Argon2id more expensive than the PIN's.
+  - Stack: Kotlin 2.4.21 (not 2.5.x), AGP 9.5.1, Gradle 9.6.0, JDK 17, Room 2.8.5 +
+    `sqlcipher-android` (not Room 3), Hilt with KSP (no KAPT), argon2kt, biometric 1.1.0.
+  - Accepted risk: a rooted/hooked device can extract the Keystore secret once and try
+    PINs offline; only the cost of Argon2id slows it down.
+
+  Source of truth (read before proposing or implementing). The specs in openspec/specs/
+  are normative for behavior; the docs below give context and origin:
+  - docs/product/traceability.md (RF, RNF, HU -> spec requirement)
+  - docs/product/oss-requirements.md (RF-01..RF-28, RNF-01..RNF-23)
+  - docs/product/oss-user-stories.md (HU-01..HU-24, with SDK/app split)
+  - docs/architecture/oss-sdk-api.md (public API catalog)
+  - docs/architecture/oss-local-database.md (schema, key hierarchy, `vault.keys`)
+  - docs/architecture/oss-tech-stack.md (versions, CI, repo structure)
+  - Design lives in a private Figma file.
+
+  Multi-agent workflow (docs/architecture/multi-agent-workflow.md):
+  - Orchestrator (main session, Opus): analyzes, creates and approves proposals, decides
+    architecture, breaks work into tasks, reviews diffs and archives. Does not implement
+    features except for minor review fixes.
+  - Reader (`reader` subagent, Haiku, read-only): explores code and docs and returns
+    findings with path and line, without design decisions.
+  - Implementer (`implementer` subagent, Sonnet): executes approved tasks only, within the
+    scope it receives, with tests; does not decide architecture nor commit unless asked.
+  - Lifecycle: request → context (reader) → proposal → approval → implementation →
+    review → validation (tests, lint, detekt, checkKotlinAbi, gitleaks) → archive.
+  - Nothing is implemented without a proposal approved by the user. Cryptographic code
+    (keys, Keystore, PIN, attempt counter, KDF, encryption) is written by the implementer
+    and ALWAYS reviewed line by line by the orchestrator.
+  - Cryptographic test vectors are never generated with the implementation under test
+    (use NIST, Wycheproof, RFC vectors).
+
+  Security rules for every role:
+  - No secret, PIN, key or entry content in logs, error messages, screenshots or commits
+    (gitleaks in CI).
+  - Secrets as `ByteArray`/`CharArray` that get cleared; never `String` inside the SDK.
+  - Changes to the SDK public API must update docs/architecture/oss-sdk-api.md and the
+    `.api` file in the same change.
+
+rules:
+  proposal:
+    - Cite the RF, RNF and HU IDs the change covers.
+    - State explicitly what is out of scope.
+    - Flag whether the change touches the SDK public API or any closed decision.
+  design:
+    - Separate what lives in `:vault-sdk` from what lives in `:app`.
+    - Justify any new dependency and confirm the app adds no crypto, DB or network dependency.
+  specs:
+    - Every requirement uses SHALL or MUST and cites its source RF/RNF/HU.
+    - Scenarios cover error cases and limits, not only the happy path.
+  tasks:
+    - Every task names the role that executes it (orchestrator, reader or implementer).
+    - Tag with "[crypto review]" the tasks that touch keys, Keystore, PIN, KDF, encryption or attempts.
+    - Every task group ends with the Gradle verification commands.
+
+operations:
+  apply:
+    guidance:
+      - Hand tasks to the `implementer` subagent using the format in section 4 of multi-agent-workflow.md.
+      - The orchestrator reviews each diff against the spec before marking a group as done.
+  archive:
+    guidance:
+      - Archive only with build, tests, lint, detekt, checkKotlinAbi and gitleaks green.

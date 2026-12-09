@@ -1,0 +1,348 @@
+# Local database — Kyuri Vault OSS
+
+Document version: 0.1 · Scope: Open Source version (no accounts, no network, no sync).
+
+## 1. Decisions
+
+| Topic | Decision | Reason |
+|---|---|---|
+| Engine | Room on top of SQLCipher 4 | Room provides types and migrations; SQLCipher encrypts the whole file (pages, indexes, journal). |
+| Two-layer encryption | File encrypted with SQLCipher **and** secret fields encrypted with AES-256-GCM | If someone obtains the DB key (memory dump with the vault open), the secrets stay encrypted. |
+| Model | Common `entries` table + one detail table per type | Typed columns that can be validated per type, instead of a generic JSON. |
+| Identifiers | UUID v4 as text | Reveals neither order nor number of entries; eases a future sync. |
+| Dates | Epoch in UTC milliseconds (`INTEGER`) | No time zone ambiguity. |
+| Deletion | Physical (`DELETE` + `ON DELETE CASCADE`) | The OSS does not sync, so tombstones are not needed. `PRAGMA secure_delete = ON` is executed. |
+| Key material | **Outside** the DB, in its own file | The DB cannot store the key that opens it. |
+
+## 2. Key hierarchy
+
+Unlocking uses a 6-digit PIN: only 1,000,000 combinations. That is why the PIN is **never** the only input to the derivation. It is combined with a secret that only this device's Keystore can produce.
+
+```
+PIN ──Argon2id(salt, params)──► pin_secret ──┐
+                                             ├─ HKDF("kyuri/kek-pin/v1") ─► KEK_pin ─┐
+Keystore HMAC kyuri_vault_pin_v1 (non-exportable)                                    │
+  HMAC(salt ‖ "kyuri/device/v1") ─► device_secret ─┘                                  ├─ wrap ─► Vault Key (VK)
+                                                                                      │
+Keystore AES kyuri_vault_wrap_v1 (biometrics) ────────────────────────────────────────┘
+                                                        │ HKDF-SHA256
+                                      ┌─────────────────┴─────────────────┐
+                                      ▼                                   ▼
+                         DB key (SQLCipher passphrase)        Field key (AES-256-GCM)
+                         info = "kyuri/db/v1"                 info = "kyuri/field/v1"
+```
+
+- The **VK** (256 random bits) only exists in memory while the vault is unlocked, and is overwritten with zeros on lock.
+- `kyuri_vault_pin_v1`: Keystore HMAC-SHA256 key, non-exportable, StrongBox if the device has it. It does not require user authentication, because it must be usable with the PIN. Without it the PIN is useless.
+- `kyuri_vault_wrap_v1`: AES-256-GCM, non-exportable, StrongBox if available, `setUserAuthenticationParameters(0, BIOMETRIC_STRONG)` and invalidation if the enrolled fingerprints change. If it is invalidated, the vault still opens with the PIN and re-enabling biometrics is offered.
+- Argon2id here only makes each attempt more expensive. The real resistance comes from two things: the Keystore secret and the attempt limit.
+- The exported backup does **not** use the VK or the PIN: it is encrypted with a key derived with Argon2id from an export password of at least 12 characters.
+
+**What it achieves and what it does not**
+
+| Scenario | Result |
+|---|---|
+| Someone copies `kyuri_vault.db` and `vault.keys` to another device | They cannot try PINs: `device_secret` is missing, and it never leaves the hardware. |
+| Someone has the phone and tries PINs by hand | Increasing wait from 30 s to 1 h from the 5th failure, and optional wipe at the 10th. |
+| Someone edits `failed_attempts` to skip the waits | The MAC with a Keystore key does not match and the maximum wait is applied. |
+| Rooted device or hooked app | It can ask the app once for the `device_secret` value (it depends on the salt, not the PIN), take it away and try the PINs on its own machine, without waits. Only the cost of Argon2id per attempt slows it down: a few hours for 1,000,000 PINs, according to the estimate. It is **not prevented** in the OSS. |
+| Factory reset or deletion of the Keystore key | The vault becomes unrecoverable unless an exported backup exists. |
+
+### 2.1 Key file `vault.keys`
+
+Location: `noBackupFilesDir/vault.keys`. Versioned binary format (Protobuf or CBOR). It does not go inside the DB.
+
+| Field | Type | Description |
+|---|---|---|
+| `format_version` | int | File version. Initial: `1`. |
+| `kdf_algorithm` | enum | `ARGON2ID`. |
+| `kdf_salt` | bytes(16) | Random salt. |
+| `kdf_memory_kib` | int | Argon2id memory. Initial value: 65,536 (64 MiB), calibrated when creating the vault. |
+| `kdf_iterations` | int | Iterations. Initial value: 3. |
+| `kdf_parallelism` | int | Parallelism. Initial value: 1. |
+| `vk_wrapped_by_pin` | bytes | `IV(12) ‖ AES-GCM(KEK_pin, VK) ‖ tag(16)`. |
+| `pin_hmac_alias` | string | Alias of the Keystore HMAC key (`kyuri_vault_pin_v1`). |
+| `vk_wrapped_by_biometric` | bytes? | Same, with the Keystore key. Null if biometrics are disabled. |
+| `keystore_alias` | string? | Alias of the biometric key. |
+| `failed_attempts` | int | Consecutive failed unlock attempts. |
+| `lockout_until` | long? | Epoch ms until which attempts are rejected. |
+| `wipe_after_failures` | bool | If true, the vault is wiped at the 10th consecutive failure. False by default. |
+| `attempts_mac` | bytes(32) | HMAC with a Keystore key over `failed_attempts ‖ lockout_until ‖ wipe_after_failures`. If it does not match, it is treated as tampering and the maximum wait is applied. |
+| `created_at` | long | Vault creation. |
+
+The attempt counter lives here because it is checked **before** the DB can be opened.
+
+## 3. Encrypted field format
+
+All `*_enc` columns store a `BLOB` with this format:
+
+```
+┌─────────┬──────────┬────────────────────────────┐
+│ ver (1) │ IV (12)  │ ciphertext ‖ GCM tag (16)  │
+└─────────┴──────────┴────────────────────────────┘
+```
+
+- `ver = 0x01`: AES-256-GCM with the Field key.
+- Random 96-bit IV, **new on every write**, including every edit.
+- **AAD** = `entry_id ‖ ":" ‖ column_name ‖ ":" ‖ ver`. It prevents copying the blob from one entry to another, or from one column to another, without verification failing.
+- The plaintext is encoded in UTF-8. In memory it is handled as `ByteArray`/`CharArray` and cleared after use.
+
+## 4. Schema
+
+### 4.1 Diagram
+
+```
+                 ┌──────────────────────────┐
+                 │ entries                  │
+                 │ PK id TEXT               │
+                 │    type TEXT             │
+                 │    name TEXT             │
+                 │    created_at INTEGER    │
+                 │    updated_at INTEGER    │
+                 └────────────┬─────────────┘
+          1:1 ┌───────────────┼───────────────┬───────────────┐ 1:1
+              ▼               ▼               ▼               ▼
+      login_details    card_details    wifi_details    note_details
+```
+
+Each row of `entries` has exactly one detail row, the one matching its `type`.
+
+### 4.2 `entries`
+
+Common data, visible in the list. No secret lives here.
+
+| Column | Type | Null | Constraint | Description |
+|---|---|---|---|---|
+| `id` | TEXT | No | PK, UUID v4 | Identifier. |
+| `type` | TEXT | No | `CHECK (type IN ('LOGIN','CARD','WIFI','NOTE'))` | Entry type. |
+| `name` | TEXT | No | `CHECK (length(trim(name)) BETWEEN 1 AND 100)` | Name (Login), Card name (Card), Network name (Wi-Fi) or Title (Note). |
+| `created_at` | INTEGER | No | | Epoch ms. |
+| `updated_at` | INTEGER | No | `CHECK (updated_at >= created_at)` | Epoch ms; updated on every edit. |
+
+### 4.3 `login_details` — Login (Username)
+
+| Column | Type | Null | Constraint | Business field |
+|---|---|---|---|---|
+| `entry_id` | TEXT | No | PK, FK → `entries.id` `ON DELETE CASCADE` | — |
+| `username` | TEXT | Yes | `length ≤ 256` | Username |
+| `password_enc` | BLOB | No | Format §3 | Password |
+
+`Name` is in `entries.name`.
+
+### 4.4 `card_details` — Card
+
+| Column | Type | Null | Constraint | Business field |
+|---|---|---|---|---|
+| `entry_id` | TEXT | No | PK, FK → `entries.id` `ON DELETE CASCADE` | — |
+| `holder_name` | TEXT | No | `length(trim) 1–100` | Cardholder |
+| `card_number_enc` | BLOB | No | Format §3 | Card number |
+| `card_last4` | TEXT | No | `CHECK (card_last4 GLOB '[0-9][0-9][0-9][0-9]')` | Last 4 digits, to show `•••• 4417` without decrypting |
+| `expiry_month` | INTEGER | No | `CHECK (expiry_month BETWEEN 1 AND 12)` | Expiry date (month) |
+| `expiry_year` | INTEGER | No | `CHECK (expiry_year BETWEEN 2000 AND 2099)` | Expiry date (year, 4 digits) |
+| `cvv_enc` | BLOB | No | Format §3 | CVV |
+
+`Card name` is in `entries.name`. The last 4 digits in plaintext are a usability concession, as on bank statements; the file is still encrypted by SQLCipher.
+
+### 4.5 `wifi_details` — Wi-Fi
+
+| Column | Type | Null | Constraint | Business field |
+|---|---|---|---|---|
+| `entry_id` | TEXT | No | PK, FK → `entries.id` `ON DELETE CASCADE` | — |
+| `security` | TEXT | No | `CHECK (security IN ('WPA3','WPA2','WEP','OPEN'))` | Security |
+| `password_enc` | BLOB | Yes | `CHECK ((security = 'OPEN') = (password_enc IS NULL))` | Password |
+
+`Name` (the SSID) is in `entries.name`. An open network has no password, and any other requires one. `WEP` is allowed for old networks and the UI flags it as insecure.
+
+### 4.6 `note_details` — Secure note
+
+| Column | Type | Null | Constraint | Business field |
+|---|---|---|---|---|
+| `entry_id` | TEXT | No | PK, FK → `entries.id` `ON DELETE CASCADE` | — |
+| `content_enc` | BLOB | No | Format §3; plaintext ≤ 64 KiB | Content |
+
+`Title` is in `entries.name`.
+
+### 4.7 Summary: what is encrypted at field level
+
+| Type | Business fields | Plaintext (inside SQLCipher) | AES-GCM per-field encryption |
+|---|---|---|---|
+| Login | Name, username, password | Name, username | Password |
+| Card | Card name, cardholder, number, expiry, CVV | Name, cardholder, last 4, expiry | Number, CVV |
+| Wi-Fi | Name, password, security | Name, security | Password |
+| Secure note | Title, content | Title | Content |
+
+Rule: what is shown in the list, searched or validated without user intervention stays in plaintext. What requires re-authentication to be seen is encrypted per field.
+
+## 5. Reference DDL
+
+Room generates the DDL from the entities. This is the equivalent, for review:
+
+```sql
+PRAGMA foreign_keys = ON;
+PRAGMA secure_delete = ON;
+
+CREATE TABLE entries (
+  id          TEXT    NOT NULL PRIMARY KEY,
+  type        TEXT    NOT NULL CHECK (type IN ('LOGIN','CARD','WIFI','NOTE')),
+  name        TEXT    NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 100),
+  created_at  INTEGER NOT NULL,
+  updated_at  INTEGER NOT NULL CHECK (updated_at >= created_at)
+);
+CREATE INDEX idx_entries_type       ON entries(type);
+CREATE INDEX idx_entries_name       ON entries(name COLLATE NOCASE);
+CREATE INDEX idx_entries_updated_at ON entries(updated_at DESC);
+
+CREATE TABLE login_details (
+  entry_id      TEXT NOT NULL PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
+  username      TEXT CHECK (username IS NULL OR length(username) <= 256),
+  password_enc  BLOB NOT NULL
+);
+
+CREATE TABLE card_details (
+  entry_id         TEXT    NOT NULL PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
+  holder_name      TEXT    NOT NULL CHECK (length(trim(holder_name)) BETWEEN 1 AND 100),
+  card_number_enc  BLOB    NOT NULL,
+  card_last4       TEXT    NOT NULL CHECK (card_last4 GLOB '[0-9][0-9][0-9][0-9]'),
+  expiry_month     INTEGER NOT NULL CHECK (expiry_month BETWEEN 1 AND 12),
+  expiry_year      INTEGER NOT NULL CHECK (expiry_year BETWEEN 2000 AND 2099),
+  cvv_enc          BLOB    NOT NULL
+);
+
+CREATE TABLE wifi_details (
+  entry_id      TEXT NOT NULL PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
+  security      TEXT NOT NULL CHECK (security IN ('WPA3','WPA2','WEP','OPEN')),
+  password_enc  BLOB,
+  CHECK ((security = 'OPEN') = (password_enc IS NULL))
+);
+
+CREATE TABLE note_details (
+  entry_id     TEXT NOT NULL PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
+  content_enc  BLOB NOT NULL
+);
+```
+
+## 6. Domain layer validations
+
+SQL `CHECK`s are the last barrier. Before that, the SDK validates and returns typed errors that the UI shows next to the field.
+
+| Field | Rule | Error |
+|---|---|---|
+| Name / Title | 1–100 characters after trimming spaces | `NameRequired`, `NameTooLong` |
+| Username (Login) | Optional, ≤ 256 | `UsernameTooLong` |
+| Password (Login) | 1–1024 characters | `PasswordRequired`, `PasswordTooLong` |
+| Cardholder | 1–100 characters | `HolderRequired` |
+| Card number | 12–19 digits after removing spaces and hyphens; passes Luhn | `CardNumberInvalid` |
+| Expiry | `MM/AA` or `MM/AAAA` format (`MM/YY`, `MM/YYYY`); month 1–12. An expired card is accepted with a warning | `ExpiryInvalid`, warning `CardExpired` |
+| CVV | 3 or 4 digits | `CvvInvalid` |
+| Security (Wi-Fi) | One of `WPA3`, `WPA2`, `WEP`, `OPEN` | `SecurityRequired` |
+| Password (Wi-Fi) | Required except `OPEN`. WPA2/WPA3: 8–63 printable ASCII characters, or 64 hexadecimal | `WifiPasswordRequired`, `WifiPasswordInvalid` |
+| Content (Note) | 1 character to 64 KiB in UTF-8 | `ContentRequired`, `ContentTooLong` |
+
+## 7. Main queries
+
+| Use | Query | Decrypts secrets |
+|---|---|---|
+| Vault list | `entries` ordered by `updated_at DESC`, with `username` and `card_last4` via `LEFT JOIN` for the subtitle | No |
+| Filter by type | `WHERE type = ?` | No |
+| Search | `WHERE name LIKE ? ESCAPE '\'` (and `username` for Login) | No |
+| Detail | Entry + its detail row | No; blobs are decrypted only when revealing or copying |
+| Reveal or copy | Read a blob and decrypt it | Yes, after re-authentication |
+| Create / edit / delete | Transaction over `entries` and the detail table | Encrypts on write |
+
+Create and edit always run in **a single transaction** that touches `entries` and the detail table, so an entry is never left without its detail.
+
+## 8. Room entities
+
+```kotlin
+enum class EntryType { LOGIN, CARD, WIFI, NOTE }
+enum class WifiSecurity { WPA3, WPA2, WEP, OPEN }
+
+@Entity(tableName = "entries", indices = [
+  Index("type"), Index("name"), Index("updated_at")
+])
+data class EntryEntity(
+  @PrimaryKey val id: String,
+  val type: EntryType,
+  val name: String,
+  @ColumnInfo(name = "created_at") val createdAt: Long,
+  @ColumnInfo(name = "updated_at") val updatedAt: Long,
+)
+
+@Entity(tableName = "login_details", foreignKeys = [ForeignKey(
+  entity = EntryEntity::class, parentColumns = ["id"], childColumns = ["entry_id"],
+  onDelete = ForeignKey.CASCADE)])
+data class LoginDetailsEntity(
+  @PrimaryKey @ColumnInfo(name = "entry_id") val entryId: String,
+  val username: String?,
+  @ColumnInfo(name = "password_enc") val passwordEnc: ByteArray,
+)
+
+@Entity(tableName = "card_details", foreignKeys = [ForeignKey(
+  entity = EntryEntity::class, parentColumns = ["id"], childColumns = ["entry_id"],
+  onDelete = ForeignKey.CASCADE)])
+data class CardDetailsEntity(
+  @PrimaryKey @ColumnInfo(name = "entry_id") val entryId: String,
+  @ColumnInfo(name = "holder_name") val holderName: String,
+  @ColumnInfo(name = "card_number_enc") val cardNumberEnc: ByteArray,
+  @ColumnInfo(name = "card_last4") val cardLast4: String,
+  @ColumnInfo(name = "expiry_month") val expiryMonth: Int,
+  @ColumnInfo(name = "expiry_year") val expiryYear: Int,
+  @ColumnInfo(name = "cvv_enc") val cvvEnc: ByteArray,
+)
+
+@Entity(tableName = "wifi_details", foreignKeys = [ForeignKey(
+  entity = EntryEntity::class, parentColumns = ["id"], childColumns = ["entry_id"],
+  onDelete = ForeignKey.CASCADE)])
+data class WifiDetailsEntity(
+  @PrimaryKey @ColumnInfo(name = "entry_id") val entryId: String,
+  val security: WifiSecurity,
+  @ColumnInfo(name = "password_enc") val passwordEnc: ByteArray?,
+)
+
+@Entity(tableName = "note_details", foreignKeys = [ForeignKey(
+  entity = EntryEntity::class, parentColumns = ["id"], childColumns = ["entry_id"],
+  onDelete = ForeignKey.CASCADE)])
+data class NoteDetailsEntity(
+  @PrimaryKey @ColumnInfo(name = "entry_id") val entryId: String,
+  @ColumnInfo(name = "content_enc") val contentEnc: ByteArray,
+)
+```
+
+The entities are `internal` to the SDK. The app never sees them: it receives domain models where secrets are a `SecretRef` that is decrypted on demand.
+
+Room does not generate the `CHECK`s from §5: they are added in the initial migration with `db.execSQL`, and a test compares the exported schema with the expected one.
+
+## 9. Migrations and versioning
+
+- `exportSchema = true`, with the JSON files in `schemas/` inside the repository.
+- Initial schema version: `1`. Every change bumps the version and comes with a `Migration` and its test (`MigrationTestHelper`).
+- `fallbackToDestructiveMigration` is forbidden: in a vault, losing data on an update is unacceptable.
+- The `ver` byte of each blob (§3) allows changing the algorithm and re-encrypting in the background without touching the schema.
+
+## 10. File location and protection
+
+| File | Path | Protection |
+|---|---|---|
+| DB | `databases/kyuri_vault.db` (plus `-wal` and `-shm`) | SQLCipher, DB key derived from the VK |
+| Keys | `noBackupFilesDir/vault.keys` | Wrapped VK; no automatic backup |
+| Manifest | `android:allowBackup="false"` and `dataExtractionRules` that exclude everything | Prevents the DB from leaving via Auto Backup or device-to-device transfer |
+
+## 11. Data layer tests
+
+| Test | Type | Verifies |
+|---|---|---|
+| The file contains no plaintext | Instrumented | A known name and password are searched in the bytes of `kyuri_vault.db`: they must not appear. |
+| The DB does not open with another key | Instrumented | Opening with a different passphrase fails. |
+| Field integrity | Unit | Altering one byte of a blob makes decryption fail. |
+| AAD | Unit | A blob copied to another entry or column does not decrypt. |
+| Unique IV | Unit | Two encryptions of the same value produce different blobs. |
+| Wi-Fi `CHECK` | Instrumented | `OPEN` with a password, or `WPA2` without one, are rejected. |
+| Cascade | Instrumented | Deleting an entry deletes its detail. |
+| Transactionality | Instrumented | If the detail insert fails, no row is left in `entries`. |
+| Migrations | Instrumented | Each version migrates to the next without losing data. |
+| Validations | Unit | Table of valid and invalid cases per field from §6, including Luhn. |
+| PIN derivation | Instrumented | Without the Keystore HMAC key the KEK cannot be obtained; with another PIN the VK does not unwrap. |
+| Attempts MAC | Instrumented | Editing `failed_attempts` or `lockout_until` in `vault.keys` triggers the maximum wait. |
+| Keypad layout | Unit | Each layout is a permutation of digits 0–9, with no duplicates or missing digits. |
+| Keypad distribution | Unit | With 100,000 layouts from a fixed seed, each digit falls in each position with a frequency close to 10 %. |
+| Reshuffling | Unit | Two consecutive layouts are not identical except with probability 1 in 3,628,800. |
