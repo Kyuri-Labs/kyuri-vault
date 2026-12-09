@@ -21,10 +21,21 @@ Foundation only. The repository currently contains the build, the quality gates 
 
 ```sh
 ./gradlew :app:assembleDebug
+./gradlew :app:assembleRelease   # minified with R8, unsigned APK
 ./gradlew verifyLocal
 ```
 
-`verifyLocal` runs every non-instrumented check of CI: `assembleDebug`, `testDebugUnitTest`, `lint`, `detektMain`, `detektTest` (detekt with type resolution), `checkForbiddenDependencies`, `checkNoInternetPermission` and `checkKotlinAbi`. Instrumented tests (`connectedDebugAndroidTest`) need an emulator or device.
+`verifyLocal` runs every non-instrumented check of CI: `assembleDebug`, `assembleRelease`, `testDebugUnitTest`, `lint`, `detektMain`, `detektTest` (detekt with type resolution), `checkForbiddenDependencies`, `checkNoInternetPermission` and `checkKotlinAbi`. The release build enables R8 with the SDK's `consumer-rules.pro` (argon2kt and SQLCipher JNI keeps) and is left unsigned; signing is not configured yet. Instrumented tests (`connectedDebugAndroidTest`) need an emulator or device.
+
+### SDK coverage gate
+
+CI fails when line coverage of `:vault-sdk` (unit and instrumented tests combined) is below 80 %. To run the same check locally, with an emulator or device attached:
+
+```sh
+./gradlew :vault-sdk:testDebugUnitTest :vault-sdk:connectedDebugAndroidTest vaultSdkCoverageVerification
+```
+
+The verification task runs no tests itself and fails if the instrumented coverage data is missing, so it never passes on unit coverage alone. The HTML and XML report is written to `vault-sdk/build/reports/jacoco/vaultSdkCoverageReport`. Only generated classes (`R`, `BuildConfig`, `*$WhenMappings`) are excluded. `verifyLocal` does not run the gate because it needs a device.
 
 ## Documentation
 

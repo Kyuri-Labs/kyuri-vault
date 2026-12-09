@@ -1,5 +1,6 @@
 package com.kyuri.vault.internal
 
+import com.kyuri.vault.VaultConfig
 import com.kyuri.vault.VaultState
 import com.kyuri.vault.internal.storage.VaultFiles
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -22,6 +23,7 @@ class DefaultKyuriVaultTest {
         DefaultKyuriVault(
             dispatchers = TestDispatchers(StandardTestDispatcher(scope.testScheduler)),
             clock = TestClock(),
+            config = VaultConfig(),
             vaultFiles = { VaultFiles(File(dir, "vault.keys"), File(dir, "kyuri_vault.db")) },
         )
 

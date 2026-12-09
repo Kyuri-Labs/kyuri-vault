@@ -7,7 +7,7 @@ Related documents: [Requirements](../product/oss-requirements.md) · [User stori
 ## 1. Boundary rules
 
 - `:app` depends only on the public API of `:vault-sdk` (artifact `kyu-vault-sdk`). Everything else is `internal` (RNF-11).
-- The SDK is compiled with `explicitApi()`. Operations that can fail return `VaultResult` or their own `sealed` type, never exceptions with internal details (RNF-12). Exceptions are only thrown for programming errors during configuration (`IllegalArgumentException` in `SecurityPolicy`).
+- The SDK is compiled with `explicitApi()`. Operations that can fail return `VaultResult` or their own `sealed` type, never exceptions with internal details (RNF-12). Exceptions are only thrown for programming errors, such as invalid configuration (`IllegalArgumentException` in `SecurityPolicy`), a different `VaultConfig` on a later `create` (`IllegalStateException`) or reading a closed `SecretValue` (`IllegalStateException`). Neither errors nor exceptions carry key material, PIN digits, plaintext, file paths or Keystore aliases; cancellation always propagates.
 - The app never receives keys, encrypted blobs, Room entities or the PIN as a `String`. Secrets cross the boundary as `SecretValue` (a `CharArray` that is cleared when closed) and only after a valid re-authentication (`AuthToken`).
 - Every security rule is enforced inside the SDK, in a single place, according to `SecurityPolicy` (RNF-13). The app only decides how things look. The app cannot replace the SDK's time source, dispatchers or randomness: they are internal (spec `sdk-boundary`).
 - **Threading** (spec `sdk-concurrency`):
@@ -30,18 +30,20 @@ The catalog below is the target API. The versioned dump is `vault-sdk/api/vault-
 | Declaration | Since | Status | Notes |
 |---|---|---|---|
 | `KyuriVault` (interface) with `state: StateFlow<VaultState>` | `project-foundation` | In code | No sub-components yet. |
-| `KyuriVault.create(context: Context)` | `project-foundation` | In code | Single instance per process; `VaultConfig` parameter added in change 2. |
+| `KyuriVault.create(context: Context, config: VaultConfig = VaultConfig())` | `project-foundation`, `encryption-and-keys` | In code | Single instance per process; a different `config` throws `IllegalStateException` (programming error). |
 | `VaultState.NotCreated` | `project-foundation` | In code | |
 | `VaultState.Initializing` | `engineering-standards-alignment` | In code | Initial value until the SDK has inspected the device. |
 | `VaultState.Locked`, `VaultState.Unlocked`, `Lockout` | `engineering-standards-alignment` | Planned (change 3) | `Lockout.until: Instant?` replaced by `waiting: Boolean`; countdown in `VaultSession.lockoutCountdown`. |
 | `VaultState.Unrecoverable`, `UnrecoverableReason`, `VaultSetup.resetUnrecoverable` | `engineering-standards-alignment` | Planned (change 3) | |
-| `VaultConfig` (without `clock`) | `engineering-standards-alignment` | Planned (change 2) | `VaultClock` is internal. |
+| `VaultConfig` (without `clock`) | `engineering-standards-alignment` | In code | `data class`, structural equality; `VaultClock` is internal. |
 | `VaultSession.biometricUnlockRequest`, `ReAuthenticator.biometricRequest`, `SecuritySettings.biometricEnrollRequest` as `suspend` | `engineering-standards-alignment` | Planned (change 3) | Keystore work off the main thread. |
 | `UnlockResult.LockedOut(remaining)`, `ReAuthResult.LockedOut(remaining)`, `ReAuthResult.WrongPin.attemptsBeforeWipe`, `ReAuthResult.VaultWiped`, `LockReason.TOO_MANY_ATTEMPTS` | `engineering-standards-alignment` | Planned (change 3) | |
 | `PasswordGenerator.generatePassphrase` as `suspend` | `engineering-standards-alignment` | Planned | Word list loaded off the main thread. |
 | `EntryDraft` subtypes as regular classes | `engineering-standards-alignment` | Planned (change 4) | No `data class`: no `copy` aliasing secrets. |
-| `SecretValue.useChars` not `inline` | `engineering-standards-alignment` | Planned (change 2) | Thread-safe close; use after close throws. |
-| `VaultError.InsufficientMemory`, `VaultError.InvalidState` | `engineering-standards-alignment` | Planned (change 2) | |
+| `SecretValue` (with `length`, `useChars` not `inline`, `wrap`) | `engineering-standards-alignment` | In code | Thread-safe close; use after close throws. |
+| `VaultError.InsufficientMemory`, `VaultError.InvalidState` | `engineering-standards-alignment` | In code | |
+| `VaultResult`, `StorageProblem`, and the `VaultError` entries `Locked`, `AlreadyCreated`, `AuthTokenInvalid`, `PinMismatch`, `UnrecoverableNotAcknowledged`, `NotFound`, `KeyInvalidated`, `IntegrityFailure`, `Storage`, `BackupWrongPassword`, `BackupCorrupted`, `BackupUnsupportedVersion`, `ConfirmationMismatch` | `encryption-and-keys` | In code | `AuthRequired`, `WeakPin`, `Validation` and `ExportPassword` stay planned until their payload types exist. |
+| `SecurityPolicy`, `KdfParams`, `AutoLockTimeout`, `ClipboardTimeout` | `encryption-and-keys` | In code | Validated in `init`; `MINIMUMS` equals `DEFAULT`. |
 | `PinnedHttpClientFactory`, `CertificatePins` | `engineering-standards-alignment` | Removed from the public API | Internal; tested with MockWebServer inside the SDK. |
 | Everything else in section 3 | — | Planned | |
 
@@ -623,10 +625,10 @@ They are not API. They are listed to know where each rule lives.
 
 | `internal` package | Content |
 |---|---|
-| `crypto` | `FieldCipher` (AES-256-GCM, AAD `entry_id:column:ver`), `KeyDerivation` (Argon2id + HKDF), `KdfCalibrator` |
-| `keystore` | `PinHmacKey` (`kyuri_vault_pin_v1`), `BiometricWrapKey` (`kyuri_vault_wrap_v1`), `AttemptsMacKey`, `KeyStorageInspector` |
-| `keys` | `VaultKeyHolder` (VK in memory, zeroed on lock), `VaultKeysFile` (`vault.keys`) |
-| `storage` | `VaultDatabase`, DAOs and Room entities (section 8 of the database document), `SqlCipherFactory` |
+| `crypto` | Built: `Argon2Kdf` (Argon2id, one at a time), `Hkdf` (RFC 5869), `AesGcm`, `FieldCipher` (AES-256-GCM, AAD `entry_id:column:ver`), `VaultKeyWrapper`, `KeyHierarchy`. Planned: `KdfCalibrator` |
+| `keystore` | Built: `DeviceSecretKey` (`kyuri_vault_pin_v1`). Planned: `BiometricWrapKey` (`kyuri_vault_wrap_v1`), `AttemptsMacKey`, `KeyStorageInspector` |
+| `keys` | Built: `VaultKeyHolder` (VK in memory, zeroed on lock). Planned: `VaultKeysFile` (`vault.keys`) |
+| `storage` | Built: `SqlCipherFactory`, `RawDatabaseKey`. Planned: `VaultDatabase`, DAOs and Room entities (section 8 of the database document) |
 | `policy` | `PolicyEnforcer`, `AttemptCounter`, `LockoutCalculator`, `TrivialPinRules`, `IdleTimer` |
 | `keypad` | `ShuffledLayoutFactory` (Fisher–Yates with `SecureRandom`) |
 | `generator` | `CharsetSampler` (no modulo bias), `EffWordList`, `EntropyEstimator` |
@@ -676,7 +678,7 @@ Scopes:
 | Test | Type | Verifies |
 |---|---|---|
 | Public surface | Build | `checkKotlinAbi` (ABI validation built into the Kotlin Gradle plugin) detects any change in the API. |
-| No type leaks | Unit | No public signature exposes `ByteArray`, `SecretKey`, Room entities, `Cipher`, OkHttp, SQLCipher or argon2kt types. |
+| No type leaks | Unit | No public signature exposes `ByteArray`, `SecretKey`, Room entities, `Cipher`, OkHttp, SQLCipher or argon2kt types. Implemented as a scan of the ABI dump `vault-sdk/api/vault-sdk.api` for `[B`, `java/security/`, `javax/crypto/`, `argon2kt`, `net/zetetic` and `androidx/sqlite`. |
 | No replaceable security dependencies | Unit | No public signature accepts or exposes a clock, a coroutine dispatcher or a random number generator. |
 | Single instance | Unit | Two `KyuriVault.create` calls return the same instance. |
 | Initial state | Unit and instrumented | `state` starts as `Initializing` and settles to `NotCreated` on a fresh install; `create` triggers no StrictMode violation. |

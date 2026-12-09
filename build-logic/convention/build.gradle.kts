@@ -26,6 +26,10 @@ gradlePlugin {
             id = "kyuri.android.application"
             implementationClass = "AndroidApplicationConventionPlugin"
         }
+        register("coverage") {
+            id = "kyuri.coverage"
+            implementationClass = "CoverageConventionPlugin"
+        }
         register("quality") {
             id = "kyuri.quality"
             implementationClass = "QualityConventionPlugin"

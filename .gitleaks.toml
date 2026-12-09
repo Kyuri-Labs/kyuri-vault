@@ -3,3 +3,15 @@ title = "Kyuri Vault gitleaks config"
 
 [extend]
 useDefault = true
+
+# Public cryptographic test vectors, vendored unmodified from NIST CAVP (gcmEncryptExtIV256.rsp)
+# and Wycheproof (aes_gcm_test.json). Their hex keys are published test data, not secrets.
+# Source URLs, dates and SHA-256 are in vault-sdk/src/test/resources/vectors/SOURCES.md, and
+# VectorChecksumTest fails if either file changes. Only these two exact paths are allowlisted;
+# every other path is scanned with the full default rule set.
+[[allowlists]]
+description = "Published NIST CAVP and Wycheproof AES-GCM test vectors"
+paths = [
+    '''^vault-sdk/src/test/resources/vectors/gcmEncryptExtIV256\.rsp$''',
+    '''^vault-sdk/src/test/resources/vectors/aes_gcm_test\.json$''',
+]
