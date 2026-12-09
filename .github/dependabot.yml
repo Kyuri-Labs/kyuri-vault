@@ -1,0 +1,15 @@
+version: 2
+updates:
+  - package-ecosystem: "gradle"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    ignore:
+      # Compose 1.13 (BOM 2026.11.00 and later) requires compileSdk 37.1; the project is on
+      # compileSdk 37.0 until the user decides to move. Remove this entry when compileSdk changes.
+      - dependency-name: "androidx.compose:compose-bom"
+        versions: [">= 2026.11.00"]
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"

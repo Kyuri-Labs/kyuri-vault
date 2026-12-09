@@ -1,0 +1,16 @@
+#!/bin/sh
+# Scans staged changes for secrets with gitleaks. Enable with:
+#   git config core.hooksPath .githooks
+# Never prints secret values (--redact).
+
+if ! command -v gitleaks >/dev/null 2>&1; then
+    echo "pre-commit: gitleaks is not installed or not on PATH; commit blocked." >&2
+    echo "Install it from https://github.com/gitleaks/gitleaks/releases (8.30.1 or newer)." >&2
+    exit 1
+fi
+
+root=$(git rev-parse --show-toplevel) || exit 1
+if ! gitleaks git --staged --redact --no-banner --config "$root/.gitleaks.toml" "$root"; then
+    echo "pre-commit: gitleaks found possible secrets in the staged changes; commit blocked." >&2
+    exit 1
+fi

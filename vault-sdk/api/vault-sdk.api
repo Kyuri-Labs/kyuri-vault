@@ -1,0 +1,19 @@
+public abstract interface class com/kyuri/vault/KyuriVault {
+	public static final field Companion Lcom/kyuri/vault/KyuriVault$Companion;
+	public abstract fun getState ()Lkotlinx/coroutines/flow/StateFlow;
+}
+
+public final class com/kyuri/vault/KyuriVault$Companion {
+	public final fun create (Landroid/content/Context;)Lcom/kyuri/vault/KyuriVault;
+}
+
+public abstract interface class com/kyuri/vault/VaultState {
+}
+
+public final class com/kyuri/vault/VaultState$NotCreated : com/kyuri/vault/VaultState {
+	public static final field INSTANCE Lcom/kyuri/vault/VaultState$NotCreated;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+

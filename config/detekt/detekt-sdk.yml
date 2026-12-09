@@ -1,0 +1,4 @@
+# Applied only to :vault-sdk on top of detekt.yml: the SDK imports its own internals.
+style:
+  ForbiddenImport:
+    active: false

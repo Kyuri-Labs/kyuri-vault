@@ -2,7 +2,7 @@
 
 Maps every requirement (RF, RNF) and user story (HU) to the OpenSpec spec requirement that covers it. The specs in [`openspec/specs/`](../../openspec/specs/) are normative; see [Requirements](oss-requirements.md) and [User stories](oss-user-stories.md) for context.
 
-Spec references use `capability › Requirement name`. Capabilities marked *(pending: project-foundation)* are delta specs of the change [`project-foundation`](../../openspec/changes/project-foundation/) and move to `openspec/specs/` when it is archived.
+Spec references use `capability › Requirement name`. The `sdk-boundary` and `quality-gates` capabilities come from the archived change [`2026-12-09-project-foundation`](../../openspec/changes/archive/2026-12-09-project-foundation/).
 
 **Gap** means no spec requirement covers it yet; the column says what is missing and where it should go.
 
@@ -50,31 +50,31 @@ Spec references use `capability › Requirement name`. Capabilities marked *(pen
 | RNF-02 | pin-and-unlock › Vault creation with a PIN; pin-and-unlock › Unlock with PIN; pin-and-unlock › The PIN is never exposed as text |
 | RNF-03 | pin-and-unlock › Biometric unlock |
 | RNF-04 | pin-and-unlock › The PIN is never exposed as text; pin-and-unlock › Automatic and manual lock; secrets-and-clipboard › Reveal a secret; secrets-and-clipboard › Sensitive values in memory |
-| RNF-05 | secrets-and-clipboard › Screen and keyboard protection; sdk-boundary › Screen capture blocked *(pending: project-foundation)* |
-| RNF-06 | backup-and-wipe › Only backup channel; sdk-boundary › No system backup *(pending: project-foundation)* |
-| RNF-07 | security-settings › SSL pinning demonstration; sdk-boundary › No network permission *(pending)*; quality-gates › Network permission gate *(pending)* |
+| RNF-05 | secrets-and-clipboard › Screen and keyboard protection; sdk-boundary › Screen capture blocked |
+| RNF-06 | backup-and-wipe › Only backup channel; sdk-boundary › No system backup |
+| RNF-07 | security-settings › SSL pinning demonstration; sdk-boundary › No network permission; quality-gates › Network permission gate |
 | RNF-08 | pin-and-unlock › The PIN is never exposed as text; secrets-and-clipboard › Sensitive values in memory. **Gap:** "release builds strip debug logs with R8" has no requirement; deferred to change 5 (see `oss-tech-stack.md` section 10) |
 | RNF-09 | secrets-and-clipboard › Screen and keyboard protection |
-| RNF-10 | quality-gates › Secret scanning *(pending: project-foundation)* |
-| RNF-11 | sdk-boundary › Two-module split; › Explicit public API; › App has no crypto, database or network dependencies; › App cannot import SDK internals *(pending: project-foundation)* |
-| RNF-12 | sdk-boundary › Explicit public API; › Versioned API dump; quality-gates › Public API check *(pending)*. **Gap:** "typed `sealed` results instead of exceptions" has no requirement; belongs in `sdk-boundary` when the first fallible operation is added (change 2) |
+| RNF-10 | quality-gates › Secret scanning |
+| RNF-11 | sdk-boundary › Two-module split; › Explicit public API; › App has no crypto, database or network dependencies; › App cannot import SDK internals |
+| RNF-12 | sdk-boundary › Explicit public API; › Versioned API dump; quality-gates › Public API check. **Gap:** "typed `sealed` results instead of exceptions" has no requirement; belongs in `sdk-boundary` when the first fallible operation is added (change 2) |
 | RNF-13 | security-settings › Single security policy |
 | RNF-14 | security-settings › SSL pinning demonstration |
-| RNF-15 | quality-gates › Unit tests; › Instrumented tests on the minimum and a recent API level *(pending)*. **Gap:** the "≥ 80 % line coverage" gate is deferred to change 2 (see `oss-tech-stack.md` section 10) |
-| RNF-16 | quality-gates › CI on every pull request and the other `quality-gates` requirements *(pending: project-foundation)* |
+| RNF-15 | quality-gates › Unit tests; › Instrumented tests on the minimum and a recent API level. **Gap:** the "≥ 80 % line coverage" gate is deferred to change 2 (see `oss-tech-stack.md` section 10) |
+| RNF-16 | quality-gates › CI on every pull request and the other `quality-gates` requirements |
 | RNF-17 | entries › Non-destructive migrations |
 | RNF-18 | pin-and-unlock › Unlock with PIN; pin-and-unlock › Biometric unlock |
 | RNF-19 | entries › Vault list |
-| RNF-20 | sdk-boundary › Supported platform levels; quality-gates › Instrumented tests on the minimum and a recent API level *(pending: project-foundation)* |
+| RNF-20 | sdk-boundary › Supported platform levels; quality-gates › Instrumented tests on the minimum and a recent API level |
 | RNF-21 | secrets-and-clipboard › Screen and keyboard protection (masked secrets announced as "oculto" ("hidden")). **Gap:** 48 dp touch targets, 4.5:1 contrast and TalkBack labels on icon buttons have no requirement; belongs in a UI accessibility capability with the first real screens (change 3) |
-| RNF-22 | sdk-boundary › Localized UI resources *(pending: project-foundation)* |
+| RNF-22 | sdk-boundary › Localized UI resources |
 | RNF-23 | pin-and-unlock › Fixed keypad with TalkBack |
 
 ## User stories (HU)
 
 | ID | Spec requirement(s) |
 |---|---|
-| HU-01 | pin-and-unlock › Vault creation with a PIN; › Trivial PIN rejection; sdk-boundary › Initial vault state *(pending)* |
+| HU-01 | pin-and-unlock › Vault creation with a PIN; › Trivial PIN rejection; sdk-boundary › Initial vault state |
 | HU-02 | pin-and-unlock › Biometric unlock |
 | HU-03 | pin-and-unlock › Biometric unlock |
 | HU-04 | pin-and-unlock › Own keypad with shuffled layout; › Fixed keypad with TalkBack; › Unlock with PIN |
