@@ -79,6 +79,7 @@ Context: <reader summary, paths>
 Scope: <files it may touch>
 Out of scope: <what it must not touch>
 Acceptance criteria: <tests and behaviors>
+Skills: <project skills that apply, section 6>
 Verification commands: <gradle tasks>
 ```
 
@@ -92,14 +93,55 @@ Expected answer from the implementer: changed files, added tests and their resul
 4. Tests cover error cases and limits, not only the happy path.
 5. No secrets leak; sensitive buffers are cleared.
 6. Lint, detekt, `checkKotlinAbi` and gitleaks pass.
+7. The engineering standards in `CLAUDE.md` hold; skill checklists used in the review are reported (section 6).
 
-## 6. Configuration in Claude Code
+## 6. Project skills
+
+Project skills live in `.claude/skills/<name>/SKILL.md`. They turn the engineering standards of `CLAUDE.md` into checklists and repository-specific examples.
+
+| Skill | Purpose |
+|---|---|
+| `android-security-review` | OWASP MASVS checklist adapted to `:vault-sdk` and `:app` |
+| `kotlin-coroutines` | Dispatchers, cancellation, `Mutex`, session-scoped timers, `StateFlow`, virtual-time tests |
+| `design-patterns` | Patterns the project uses, where, when not to use them, and anti-patterns |
+| `compose-screen` | How to build a screen: ViewModel, immutable state, strings, `FLAG_SECURE`, accessibility, UI tests |
+| `sdk-api-change` | Procedure for changing the SDK public API |
+| `anr-audit-and-fix`, `android-intent-security` | Official Android skills (section 6.1) |
+
+Which role uses each skill:
+
+| Skill | Orchestrator | Implementer | Reader |
+|---|---|---|---|
+| `android-security-review` | Reviewing proposals and diffs; **mandatory** on every `[crypto review]` task | Building; self-check before reporting a `[crypto review]` task | — |
+| `kotlin-coroutines` | Reviewing proposals and diffs | Building | — |
+| `design-patterns` | Reviewing proposals and diffs | Building | — |
+| `compose-screen` | Only to check a screen task's acceptance criteria | Building | — |
+| `sdk-api-change` | Approving the "Public API impact" of a proposal and reviewing the dump diff | Building | — |
+
+- The **orchestrator** uses `android-security-review`, `design-patterns` and `kotlin-coroutines` when it approves a proposal and when it reviews a diff, and states in the review which checklists it applied and their result.
+- The **implementer** uses all skills when building; a handoff (section 4) names the skills that apply to the task.
+- The **reader** does not use skills: it does not judge designs.
+
+### 6.1 Official Android skills
+
+Copied unmodified from the official [android/skills](https://github.com/android/skills) repository (Apache-2.0) into `.claude/skills/`; each folder has `LICENSE.txt` and an `UPSTREAM.md` with the source commit. When they disagree with the project rules, the project rules win.
+
+| Skill | Status | Orchestrator | Implementer |
+|---|---|---|---|
+| `anr-audit-and-fix` | Installed | Reviewing main-thread safety of SDK entry points and app lifecycle code (complements `kotlin-coroutines`) | Self-check of code that runs on the main thread |
+| `android-intent-security` | Installed | Reviewing manifest, exported components and `PendingIntent`s (complements MASVS-PLATFORM in `android-security-review`) | Building anything that touches the manifest or intents |
+| `r8-analyzer` | **Install in change 2** (encryption and keys), when R8 and the argon2kt/SQLCipher keep rules arrive | Reviewing keep rules | Writing keep rules |
+| `edge-to-edge` | **Install in the first change with screens** | Reviewing insets | Building screens (alongside `compose-screen`) |
+| `agp-9-upgrade` | **Do not install.** Its steps remove `android.builtInKotlin=false` and `android.newDsl=false`, which breaks `checkKotlinAbi` (tech stack decision D7). Reconsider when KGP ABI validation supports AGP built-in Kotlin | — | — |
+
+## 7. Configuration in Claude Code
 
 - Orchestrator: main session with the Opus model.
 - Subagents: `.claude/agents/reader.md` (`haiku` model, read-only tools) and `.claude/agents/implementer.md` (`sonnet` model).
+- Skills: `.claude/skills/` (section 6).
 - The definitions live in the repository, so anyone who clones the project gets the same workflow.
 
-## 7. Risks
+## 8. Risks
 
 | Risk | Mitigation |
 |---|---|

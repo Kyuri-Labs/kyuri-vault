@@ -35,6 +35,39 @@ Secure vault for Android in Kotlin (Kyuri brand). OSS version first (GitHub, MIT
 ## Design
 Design lives in a private Figma file. Its pages keep their Spanish names: PIN, "PIN - Estados" (PIN - States), "Bóveda" (Vault), "Registro" (Register), "Detalle" (Detail), "Edición" (Edit), "Generador" (Generator), "Seguridad" (Security), "Seguridad - Flujos" (Security - Flows). Pending: prototype link from the regenerate icon to the Generator; the passphrase slider goes from 3 to 8 words in Figma and must be 4 to 8.
 
+## Engineering standards
+Checkable rules. The orchestrator applies them when approving proposals and when reviewing diffs; a violation blocks approval unless the proposal records an explicit, justified exception. Details and examples live in the project skills (`.claude/skills/`).
+
+**Architecture**
+- Unidirectional data flow: UI renders an immutable screen state and sends events up; ViewModels own state, the SDK owns rules.
+- Composables are stateless where possible (state hoisting); they receive state and lambdas, never `KyuriVault`, repositories or `Context`-holding objects.
+- ViewModels hold no `Context`, `Activity`, `View` or `Resources`; strings are resolved in the UI from resource IDs.
+- No business or security logic in composables or ViewModels: validation, policy and crypto live in `:vault-sdk`.
+
+**Coroutines** (skill `kotlin-coroutines`)
+- Structured concurrency only: no `GlobalScope`, no `runBlocking` in production code, no `CoroutineScope(...)` without an owner that cancels it.
+- Dispatchers are injected (SDK: internal `VaultDispatchers`); no `Dispatchers.IO`/`Default` literals outside that provider.
+- CPU work (Argon2id, AES-GCM, HKDF, generator) on `Default`; disk, Keystore and database on `IO`. Every public `suspend` function of the SDK is main-safe; the main thread is never blocked.
+- `CancellationException` is always rethrown, never caught by a generic `catch` and never turned into a `VaultResult`.
+- State is exposed as read-only `StateFlow`/`Flow`; `MutableStateFlow` stays private.
+
+**Patterns** (skill `design-patterns`)
+- A pattern is used only when it solves a concrete problem of this project, named in the proposal or KDoc. No empty layers, pass-through use cases or speculative interfaces with a single implementation and no test seam need.
+
+**Security** (skill `android-security-review`)
+- OWASP MASVS is the reference; tasks tagged `[crypto review]` go through the skill's checklist.
+- Secrets are `ByteArray`/`CharArray` that are zeroed in `finally`, never `String`; secret-holding types override `toString()`.
+- No secrets in logs, `toString()`, exception messages or crash reports; the SDK does not log.
+- Release builds use R8 (minify and shrink) with keep rules owned by the module that needs them.
+
+**Accessibility**
+- Every screen works with TalkBack; icon buttons have a `contentDescription`; decorative images use `null`.
+- Touch targets are at least 48 dp; text contrast at least 4.5:1.
+
+**Tests**
+- Every requirement is tested on its error cases and limits, not only on the happy path.
+- Timing behavior (auto-lock, lockout, reveal, clipboard) is tested with `runTest` and virtual time, never with real sleeps.
+
 ## Multi-agent workflow
 Details in `docs/architecture/multi-agent-workflow.md`. This main session is the orchestrator (Opus): it analyzes, creates and approves OpenSpec proposals, breaks work down and reviews. The `reader` subagent (Haiku, read-only) explores and retrieves context. The `implementer` subagent (Sonnet) executes approved tasks. Nothing is implemented without an approved proposal, and cryptographic code is always reviewed by the orchestrator.
 

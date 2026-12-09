@@ -67,6 +67,14 @@ context: |
   - Cryptographic test vectors are never generated with the implementation under test
     (use NIST, Wycheproof, RFC vectors).
 
+  Engineering standards: the "Engineering standards" section of CLAUDE.md (UDF and state
+  hoisting, structured concurrency with injected dispatchers, main-safe SDK suspend
+  functions, CancellationException never mapped to VaultResult, patterns only for real
+  problems, MASVS, accessibility, error-case tests) is applied when approving and reviewing.
+  Project skills in .claude/skills/: android-security-review (mandatory on "[crypto review]"
+  tasks), kotlin-coroutines, design-patterns, compose-screen, sdk-api-change; official
+  Android skills anr-audit-and-fix and android-intent-security (project rules win on conflict).
+
   Security rules for every role:
   - No secret, PIN, key or entry content in logs, error messages, screenshots or commits
     (gitleaks in CI).
