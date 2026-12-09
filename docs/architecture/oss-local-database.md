@@ -28,7 +28,7 @@ Keystore AES kyuri_vault_wrap_v1 (biometrics) ───────────�
                                                         │ HKDF-SHA256
                                       ┌─────────────────┴─────────────────┐
                                       ▼                                   ▼
-                         DB key (SQLCipher passphrase)        Field key (AES-256-GCM)
+                         DB key (SQLCipher raw key, §2.2)     Field key (AES-256-GCM)
                          info = "kyuri/db/v1"                 info = "kyuri/field/v1"
 ```
 
@@ -44,9 +44,10 @@ Keystore AES kyuri_vault_wrap_v1 (biometrics) ───────────�
 |---|---|
 | Someone copies `kyuri_vault.db` and `vault.keys` to another device | They cannot try PINs: `device_secret` is missing, and it never leaves the hardware. |
 | Someone has the phone and tries PINs by hand | Increasing wait from 30 s to 1 h from the 5th failure, and optional wipe at the 10th. |
-| Someone edits `failed_attempts` to skip the waits | The MAC with a Keystore key does not match and the maximum wait is applied. |
+| Someone edits `failed_attempts`, `lockout_remaining_ms` or the stored settings to skip the waits or relax the timeouts | The MAC with a Keystore key does not match, the maximum wait is applied and the settings fall back to the policy defaults. |
+| Someone changes the system date or time, or reboots the device, to shorten a wait | The wait is measured with a monotonic clock and stored as a remaining duration, so neither shortens it (§2.1). |
 | Rooted device or hooked app | It can ask the app once for the `device_secret` value (it depends on the salt, not the PIN), take it away and try the PINs on its own machine, without waits. Only the cost of Argon2id per attempt slows it down: a few hours for 1,000,000 PINs, according to the estimate. It is **not prevented** in the OSS. |
-| Factory reset or deletion of the Keystore key | The vault becomes unrecoverable unless an exported backup exists. |
+| Factory reset or deletion of the Keystore key | The vault becomes unrecoverable unless an exported backup exists. The SDK reports `VaultState.Unrecoverable` (§2.1) and the only exit is `setup.resetUnrecoverable("BORRAR")`, which destroys the DB, `vault.keys` and the Keystore keys. |
 
 ### 2.1 Key file `vault.keys`
 
@@ -64,13 +65,47 @@ Location: `noBackupFilesDir/vault.keys`. Versioned binary format (Protobuf or CB
 | `pin_hmac_alias` | string | Alias of the Keystore HMAC key (`kyuri_vault_pin_v1`). |
 | `vk_wrapped_by_biometric` | bytes? | Same, with the Keystore key. Null if biometrics are disabled. |
 | `keystore_alias` | string? | Alias of the biometric key. |
-| `failed_attempts` | int | Consecutive failed unlock attempts. |
-| `lockout_until` | long? | Epoch ms until which attempts are rejected. |
+| `failed_attempts` | int | Consecutive failed unlock attempts. Incremented and persisted **before** the PIN is verified; reset to 0 only after a successful verification. |
+| `lockout_remaining_ms` | long | Remaining lockout wait in milliseconds; `0` when there is no active wait. It is a duration, never an epoch timestamp (see "Lockout timing" below). |
 | `wipe_after_failures` | bool | If true, the vault is wiped at the 10th consecutive failure. False by default. |
-| `attempts_mac` | bytes(32) | HMAC with a Keystore key over `failed_attempts ‖ lockout_until ‖ wipe_after_failures`. If it does not match, it is treated as tampering and the maximum wait is applied. |
+| `auto_lock` | enum | Auto-lock time: `SECONDS_30`, `MINUTES_1`, `MINUTES_5` or `MINUTES_15`. Default `MINUTES_1`. |
+| `clipboard_timeout` | enum | Clipboard clearing time: `SECONDS_15`, `SECONDS_30` or `SECONDS_60`. Default `SECONDS_30`. |
+| `attempts_mac` | bytes(32) | HMAC with a Keystore key over `failed_attempts ‖ lockout_remaining_ms ‖ wipe_after_failures ‖ auto_lock ‖ clipboard_timeout`. If it does not match, it is treated as tampering: the maximum wait is applied and `auto_lock` and `clipboard_timeout` fall back to the policy defaults. Compared in constant time (`MessageDigest.isEqual`). |
 | `created_at` | long | Vault creation. |
 
-The attempt counter lives here because it is checked **before** the DB can be opened.
+The attempt counter lives here because it is checked **before** the DB can be opened. `auto_lock` and `clipboard_timeout` live here, under the same MAC, so that editing the file cannot relax them. They are loaded while the state is `Initializing`, so `preferences` already holds the stored values when the vault leaves that state. `biometricEnabled` is not stored: it is derived from `vk_wrapped_by_biometric`. No secret (PIN, VK, KEK, DB key) is ever stored in clear in this file.
+
+**Atomic write and recovery copy.** Every write of `vault.keys` goes through the platform `android.util.AtomicFile` (write a new file, `fsync`, rename), with no new dependency. Before each write, the current committed file is copied to `noBackupFilesDir/vault.keys.prev`, also atomically. An interrupted write therefore leaves either the previous content or the new complete content, never a mix. AtomicFile's own legacy backup is not relied on: since API 30 it no longer keeps a backup after a successful commit, so a file corrupted later (not during a write) would otherwise have no fallback.
+
+- **Read.** If the current file cannot be parsed, or its `format_version` is unsupported, the SDK tries `vault.keys.prev`. The vault is `Unrecoverable(KEYS_FILE_CORRUPTED)` only when both are unreadable.
+- **Rollback window.** Falling back to `vault.keys.prev` loses at most the last write (the counter is persisted before verification, so the previous copy is at most one attempt behind). This is accepted.
+- **MAC mismatch is not a read failure.** A file that parses but whose `attempts_mac` does not match, with a working MAC key, does not fall back to the recovery copy: the maximum wait applies (otherwise corrupting the file would be a way to reset the counter). The vault stays `Locked`.
+- **Creation order.** `vault.keys` is written last, so a creation cancelled before that point leaves nothing behind (the Keystore keys are deleted).
+- **Wipe order.** The wipe and `resetUnrecoverable` delete `vault.keys` and `vault.keys.prev` first, then the DB and the Keystore keys, and cannot be cancelled once started. If the process dies in between, the next start finds a DB or Keystore keys without `vault.keys` or recovery copy, deletes them and moves to `NotCreated`.
+
+**Lockout timing.** While the process lives, the wait is anchored to `SystemClock.elapsedRealtime()` (monotonic), never to the wall clock, so changing the system date or time does not shorten or extend it. `lockout_remaining_ms` is written as a checkpoint of the remaining time when the wait starts, every 30 s while it runs and on `ON_STOP`. On load, the wait resumes from the checkpoint, which is never smaller than the real remaining time. A reboot can therefore extend a wait by at most one checkpoint interval (30 s) and never shortens it. At most about 120 writes happen for a 1 h wait, each atomic and MAC-protected.
+
+**States that depend on this file** (`Initializing` decides among them; each is evaluated after the recovery copy has been tried):
+
+| Situation | State |
+|---|---|
+| No `vault.keys` and no recovery copy, no leftovers | `NotCreated` |
+| Valid file | `Locked` (with the remaining wait, if any) |
+| Both copies unreadable | `Unrecoverable(KEYS_FILE_CORRUPTED)` |
+| `kyuri_vault_pin_v1` missing or permanently invalidated | `Unrecoverable(KEY_INVALIDATED)` |
+| Attempts MAC key missing or invalidated, so the MAC cannot be computed | `Unrecoverable(ATTEMPTS_MAC_UNVERIFIABLE)` |
+| MAC mismatch with a working MAC key | `Locked` with the maximum wait (not `Unrecoverable`) |
+| Transient Keystore or I/O error | `Locked`; the next operation returns `VaultError.Storage`; nothing is destroyed |
+
+### 2.2 SQLCipher key
+
+The DB key (HKDF, `info = "kyuri/db/v1"`) already has 256 bits. If it were passed to SQLCipher as a passphrase, SQLCipher would run PBKDF2-HMAC-SHA512 (256,000 iterations by default) on every connection it opens, adding cost and no security, and putting the unlock time budget at risk (RNF-18). The SDK therefore uses SQLCipher's raw key form:
+
+- The key passed to `SupportOpenHelperFactory` is the ASCII bytes of `x'<64 lowercase hex>'` (67 bytes), built directly into a `ByteArray` from the 32 key bytes, **without creating a `String`**.
+- `sqlcipher-android` keeps that array reference and keys **every connection it opens** with it, so the array must stay alive for the whole session. It cannot be zeroed right after opening.
+- The array is held for the session and **zeroed after the database is closed** on lock (the close runs on the `io` dispatcher; the zeroing happens after it returns). The 32-byte DB key and the hex intermediate buffers are zeroed as soon as the array is built.
+- The salt stays in the SQLCipher file header (default); no plaintext header is needed.
+- The proof that the bytes are interpreted as a raw key, and the open-time measurement, are instrumented tests (§11).
 
 ## 3. Encrypted field format
 
@@ -310,6 +345,8 @@ data class NoteDetailsEntity(
 
 The entities are `internal` to the SDK. The app never sees them: it receives domain models where secrets are a `SecretRef` that is decrypted on demand.
 
+The generated `equals`/`hashCode` of a `data class` compare `ByteArray` properties by reference, not by content. Entities are never compared with `==` for their encrypted columns; tests compare those columns with `contentEquals`.
+
 Room does not generate the `CHECK`s from §5: they are added in the initial migration with `db.execSQL`, and a test compares the exported schema with the expected one.
 
 ## 9. Migrations and versioning
@@ -324,7 +361,9 @@ Room does not generate the `CHECK`s from §5: they are added in the initial migr
 | File | Path | Protection |
 |---|---|---|
 | DB | `databases/kyuri_vault.db` (plus `-wal` and `-shm`) | SQLCipher, DB key derived from the VK |
-| Keys | `noBackupFilesDir/vault.keys` | Wrapped VK; no automatic backup |
+| Keys | `noBackupFilesDir/vault.keys` | Wrapped VK; atomic write (`AtomicFile`); no automatic backup |
+| Keys recovery copy | `noBackupFilesDir/vault.keys.prev` | Copy of the previous committed `vault.keys`, written atomically before each write. Same content and protection as `vault.keys` (wrapped VK, MAC); no automatic backup. Deleted together with `vault.keys` on wipe. |
+| Pending clipboard clearing | `noBackupFilesDir/clipboard.pending` | Holds only the random clip nonce and the sensitivity flag of the SDK's last copy, so a clearing survives process death. **No secret**: the nonce does not reveal the clip content. Deleted when the clip is cleared or replaced, and on wipe. |
 | Manifest | `android:allowBackup="false"` and `dataExtractionRules` that exclude everything | Prevents the DB from leaving via Auto Backup or device-to-device transfer |
 
 ## 11. Data layer tests
@@ -342,7 +381,22 @@ Room does not generate the `CHECK`s from §5: they are added in the initial migr
 | Migrations | Instrumented | Each version migrates to the next without losing data. |
 | Validations | Unit | Table of valid and invalid cases per field from §6, including Luhn. |
 | PIN derivation | Instrumented | Without the Keystore HMAC key the KEK cannot be obtained; with another PIN the VK does not unwrap. |
-| Attempts MAC | Instrumented | Editing `failed_attempts` or `lockout_until` in `vault.keys` triggers the maximum wait. |
+| Attempts MAC | Instrumented | Editing `failed_attempts`, `lockout_remaining_ms`, `auto_lock` or `clipboard_timeout` in `vault.keys` triggers the maximum wait and the policy defaults for both settings. |
+| MAC mismatch is not `Unrecoverable` | Instrumented | A mismatching MAC with a working Keystore MAC key leaves the vault `Locked` with the maximum wait. |
+| MAC key lost | Instrumented | With the attempts MAC key deleted, the state is `Unrecoverable(ATTEMPTS_MAC_UNVERIFIABLE)`; with the PIN key deleted, `Unrecoverable(KEY_INVALIDATED)`. |
+| Transient Keystore error | Unit (fake) | A temporary Keystore error keeps the vault `Locked`, returns `VaultError.Storage` and destroys nothing. |
+| Settings persistence | Instrumented | `auto_lock` and `clipboard_timeout` survive a restart and are available when the state leaves `Initializing`; editing them outside the SDK triggers the MAC rule above. |
+| Atomic write | Instrumented | Killing the process at every step of a `vault.keys` write (new file written, before and after rename) leaves on restart either the previous or the new complete content, never a mix. |
+| Recovery copy | Instrumented | With `vault.keys` corrupted (truncated, random bytes, unsupported `format_version`) and `vault.keys.prev` valid, the vault loads from the copy and is `Locked`; with both corrupted, `Unrecoverable(KEYS_FILE_CORRUPTED)`. |
+| Counter persisted before verification | Instrumented | Killing the process during a PIN verification leaves the attempt counted; the counter returns to 0 only after a correct PIN. |
+| Concurrent attempts | Unit (`runTest`) | Two concurrent wrong unlocks, or a wrong unlock racing a wrong re-authentication, persist a counter of 2. |
+| Lockout across reboot | Instrumented | After a reboot 10 s into a 5 min wait (simulated by reloading with the checkpoint and a reset monotonic clock), attempts are still rejected and the remaining wait is at least 4 min 50 s. |
+| Lockout across time change | Unit (test clock) | Moving the wall clock forward or back by one day during a wait does not end it earlier than without the change. |
+| Raw key interpretation | Instrumented | A database created with the bytes of `x'<hex>'` opens on a separate connection with `PRAGMA key = "x'<hex>'"`. |
+| Raw key is not a passphrase | Instrumented | The same 32 key bytes passed as a passphrase do not open the database. |
+| Open time | Instrumented | The time to open the database with the raw key is recorded against RNF-18. |
+| Database key zeroing | Unit | After lock, the database closes first and then the array that held `x'<hex>'` contains only zeros. |
+| Pending clipboard file | Unit | `clipboard.pending` contains the nonce and the flag and no clip content; it is deleted after clearing. |
 | Keypad layout | Unit | Each layout is a permutation of digits 0–9, with no duplicates or missing digits. |
 | Keypad distribution | Unit | With 100,000 layouts from a fixed seed, each digit falls in each position with a frequency close to 10 %. |
 | Reshuffling | Unit | Two consecutive layouts are not identical except with probability 1 in 3,628,800. |

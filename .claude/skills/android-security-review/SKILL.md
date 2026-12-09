@@ -16,7 +16,7 @@ Normative sources: `openspec/specs/`, `docs/architecture/oss-local-database.md` 
 - [ ] The database opens only through SQLCipher with the HKDF-derived DB key; `PRAGMA secure_delete = ON` and `foreign_keys = ON` are set.
 - [ ] Export writes to a temporary file and moves it only after the last byte is written; cancellation and failure delete the temporary file.
 - [ ] `allowBackup="false"` and the data extraction rules still exclude every domain (merged manifest).
-- [ ] Clipboard: secrets are copied with `ClipDescription.EXTRA_IS_SENSITIVE`; clearing only touches a clip the SDK put there.
+- [ ] Clipboard: secret and generated clips are flagged with `ClipDescription.EXTRA_IS_SENSITIVE` (the `"android.content.extra.IS_SENSITIVE"` string below API 33) and carry the `kyuri-vault` label plus a random `com.kyuri.vault.CLIP_ID` nonce; only the latest copy is tracked. With window focus, clearing (timeout or lock) compares the nonce and only touches the SDK's own clip. Without focus (`getPrimaryClipDescription()` returns null), the SDK clears blindly **only** a sensitive clip whose timer is still running; any other pending clip waits for the next focus (`ON_RESUME`, `onUserInteraction()`). The pending marker in `noBackupFilesDir/clipboard.pending` holds no secret and survives process death.
 
 ## MASVS-CRYPTO
 

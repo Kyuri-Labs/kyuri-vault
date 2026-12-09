@@ -81,7 +81,7 @@ Suggested delivery order: E1 → E2 → E3 (Login first) → E4 → E5 → E6 �
 - **Given** I keep failing after each wait, **then** the wait grows: 1 min, 5 min, 15 min and then 1 h.
 - **Given** I close and reopen the app or restart the phone during the wait, **then** the wait is kept.
 - (Optional, RF-28) **Given** I enabled "Borrar tras 10 intentos fallidos" ("Wipe after 10 failed attempts"), **when** I reach the 10th consecutive failed attempt, **then** the whole vault is wiped and the app returns to the start of HU-01. When enabling it I see a clear warning of the risk of losing the data.
-- Technical notes: the counter and `lockout_until` live in `vault.keys`, with a MAC computed with a Keystore key to detect that someone edited them (if it does not match, the maximum wait is applied). The wait is measured with the system clock and validated against clock rollbacks (if the time goes back, the longest wait is kept).
+- Technical notes: the counter and `lockout_remaining_ms` live in `vault.keys`, with a MAC computed with a Keystore key to detect that someone edited them (if it does not match, the maximum wait is applied). The wait is measured with a monotonic clock and persisted as a remaining duration, so a clock change or a reboot never shortens it.
 - **SDK:** `AttemptCounter` and `LockoutCalculator` apply `lockoutSchedule` with a monotonic clock and a MAC in `vault.keys`; `UnlockResult.LockedOut` and `VaultWiped`; `lockoutCountdown`.
 - **App:** Countdown with the keypad disabled; on `VaultWiped` it navigates to creation.
 

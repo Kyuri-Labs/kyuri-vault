@@ -89,7 +89,7 @@ After trying the recovery copy of `vault.keys`, the SDK SHALL move to `Unrecover
 - **THEN** the state is `Unrecoverable(KEY_INVALIDATED)`
 
 #### Scenario: MAC key lost
-- **WHEN** the attempts MAC key is missing and no valid recovery copy exists
+- **WHEN** the attempts MAC key is missing at start, so neither `vault.keys` nor its recovery copy can be verified
 - **THEN** the state is `Unrecoverable(ATTEMPTS_MAC_UNVERIFIABLE)`
 
 #### Scenario: MAC mismatch

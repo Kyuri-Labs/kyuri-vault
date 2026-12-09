@@ -22,7 +22,8 @@ This document sets the technologies, versions, names and packages of the OSS ver
 
 Package rules:
 
-- Everything public in the SDK lives in `com.kyuri.vault` and its subpackages `policy`, `setup`, `keypad`, `session`, `entries`, `secrets`, `generator`, `settings`, `backup` and `net`, as listed in `oss-sdk-api.md`.
+- Everything public in the SDK lives in `com.kyuri.vault` and its subpackages `policy`, `setup`, `keypad`, `session`, `entries`, `secrets`, `generator`, `settings` and `backup`, as listed in `oss-sdk-api.md`.
+- SSL pinning (the OkHttp client factory) is internal, so no network library type appears in a public signature and there is no public `net` subpackage.
 - Everything else lives in `com.kyuri.vault.internal.*` and is marked `internal` in Kotlin. With `explicitApi()` and the Kotlin Gradle plugin ABI validation, no internal class can leak without the build failing.
 - The app never imports `com.kyuri.vault.internal.*`.
 
@@ -51,7 +52,7 @@ Package rules:
 | Field encryption | `javax.crypto` + Android Keystore | Platform | AES-256-GCM, HKDF implemented on top of the provider's HMAC-SHA256. No third-party crypto libraries. |
 | Biometrics | `androidx.biometric:biometric` | 1.1.0 (stable) | 1.4.0-alpha is avoided because it is alpha. `BiometricPrompt` with `CryptoObject`. |
 | Concurrency | `kotlinx-coroutines` | 1.11.0 | `core` and `android`. |
-| Network with pinning | OkHttp (`com.squareup.okhttp3`) | 5.4.0 | Only for `PinnedHttpClientFactory`; the SDK makes no network calls by itself. |
+| Network with pinning | OkHttp (`com.squareup.okhttp3`) | 5.4.0 | Only for the internal `PinnedHttpClientFactory`, exercised by SDK tests; the SDK makes no network calls by itself. |
 | Serialization | `kotlinx-serialization` | Compatible with Kotlin 2.4.21 | Format of the exported backup and of `vault.keys`. |
 
 SDK tests:
@@ -88,7 +89,7 @@ App rules:
 | Tool | Version | Use |
 |---|---|---|
 | Android Lint | Included in AGP | `warningsAsErrors = true` in `:vault-sdk`. The checks `AndroidGradlePluginVersion`, `GradleDependency` and `NewerVersionAvailable` are disabled: they query remote repositories and would fail the build whenever a newer release appears, contradicting the deliberately pinned versions; Dependabot proposes updates instead. |
-| detekt | 2.0.0-alpha.7 (plugin `dev.detekt`) | Replaces alpha.4: alpha.4 was built against AGP 9.2.1; alpha.7 is built against KGP 2.4.21 and AGP 9.5.3. Used alone, without Spotless/ktlint. Shared config `config/detekt/detekt.yml` (with `ForbiddenImport` of `com.kyuri.vault.internal.*`); `:vault-sdk` layers `detekt-sdk.yml` on top to switch that rule off for its own internals. It is alpha, so it is accepted as a development tool risk, not a production one. If it causes problems, it is replaced by ktlint via Spotless. |
+| detekt | 2.0.0-alpha.7 (plugin `dev.detekt`) | Replaces alpha.4: alpha.4 was built against AGP 9.2.1; alpha.7 is built against KGP 2.4.21 and AGP 9.5.3. Used alone, without Spotless/ktlint. Shared config `config/detekt/detekt.yml` (with `ForbiddenImport` of `com.kyuri.vault.internal.*`); `:vault-sdk` layers `detekt-sdk.yml` on top to switch that rule off for its own internals. CI and `verifyLocal` run the type-resolution tasks `detektMain` and `detektTest` (see "detekt rules" below). It is alpha, so it is accepted as a development tool risk, not a production one. If it causes problems, it is replaced by ktlint via Spotless. |
 | ktlint (via Spotless) | — | Not used: detekt covers formatting. Fallback only if detekt 2 alpha breaks. |
 | ABI validation (built into the Kotlin Gradle plugin) | KGP 2.4.21 | `abiValidation()` in `:vault-sdk`. Tasks `checkKotlinAbi` (part of `check`) and `updateKotlinAbi`. Versioned dump `vault-sdk/api/vault-sdk.api` (JVM signature format); CI fails if the public API changes without updating it. Requires built-in Kotlin to be opted out (decision D7). |
 | `explicitApi()` | Strict | In `:vault-sdk`. |
@@ -97,11 +98,17 @@ App rules:
 | Dependency verification | `gradle/verification-metadata.xml` | Hashes of all artifacts. |
 | SBOM | CycloneDX Gradle plugin | Generated on every release. |
 
+detekt rules (design D12 of `engineering-standards-alignment`). Several rules need type resolution and are silently skipped by the plain `detekt` task, so CI and `verifyLocal` run `detektMain detektTest`:
+
+- `config/detekt/detekt.yml` (both modules): `coroutines>GlobalCoroutineUsage` and `coroutines>SuspendFunSwallowedCancellation` active; `coroutines>InjectDispatcher` stays active (the internal `VaultDispatchers` provider is the only file allowed to name `Dispatchers.Default`/`IO`, with a file-level `@Suppress` and a comment); `style>ForbiddenMethodCall` active with `kotlinx.coroutines.runBlocking` for production sources only (tests are excluded through the rule's `excludes`), keeping detekt's default entries.
+- `config/detekt/detekt-sdk.yml` adds `android.util.Log.v/d/i/w/e/wtf/println`, `kotlin.io.print` and `kotlin.io.println` to the SDK's `ForbiddenMethodCall` list. Each `Log` method is listed explicitly: detekt 2.0.0-alpha.7 does not accept wildcards in `ForbiddenMethodCall` (`android.util.Log.*` did not fire on `Log.d`). The full list is repeated, because a layered config replaces the list.
+- The plain `detekt` task is not run. Task 2.3 of `engineering-standards-alignment` showed that `detektMain` also reports the rules that need no type resolution (a `com.kyuri.vault.internal.*` import in `:app` produced `ForbiddenImport`, `WildcardImport` and `MayBeConstant`, the same as plain `detekt`), so CI and `verifyLocal` run only `detektMain detektTest`. Each temporary violation of design D12 (injected dispatcher, `Log`, `println`, `GlobalScope`, `runBlocking`, `runCatching` around a suspend call) failed `detektMain`; the same calls under `src/test` did not fail `detektTest`.
+
 CI (GitHub Actions):
 
 1. `build`: compiles `:vault-sdk` and `:app`.
 2. `test`: unit tests.
-3. `lint`: Android Lint, detekt, `checkForbiddenDependencies` and a named step running `checkNoInternetPermission` (fails if the merged app manifest contains `android.permission.INTERNET`).
+3. `lint`: Android Lint, detekt with type resolution (`detektMain`, `detektTest`), `checkForbiddenDependencies` and a named step running `checkNoInternetPermission` (fails if the merged app manifest contains `android.permission.INTERNET`).
 4. `api-check`: `checkKotlinAbi`.
 5. `secrets`: gitleaks.
 6. `instrumented`: instrumented tests on an emulator (Keystore and SQLCipher) with API 30 and API 36.
@@ -170,4 +177,9 @@ These quality and security items are part of the stack but are not set up in cha
 | Dependency verification (`gradle/verification-metadata.xml`) | — (section 5) | Change 4 — entries and screens | Room, SQLCipher, argon2kt and Navigation are in by then, so the dependency set is mostly complete and the hash file stops changing on every change. |
 | SBOM (CycloneDX Gradle plugin) | — (section 5) | Change 5 — remaining features and first release | The SBOM is generated per release; there is no release before change 5. |
 | Release signing (keystore outside the repo, secrets in CI) | RNF-10 | Change 5 — remaining features and first release | Only needed to publish a signed APK; debug builds suffice until then. |
-| R8 stripping of debug logs in release builds | RNF-08 | Change 5 — remaining features and first release | Requires the release build configuration. |
+
+Moved earlier by `engineering-standards-alignment`:
+
+| Item | Requirement | Moved to | Why then |
+|---|---|---|---|
+| R8 (`isMinifyEnabled` and `isShrinkResources` in `:app` release), `consumer-rules.pro` in `:vault-sdk` with the argon2kt and SQLCipher JNI keep rules, `-assumenosideeffects` stripping of `android.util.Log`, and tests on the release build (CI `assembleRelease` plus a smoke instrumented test on a minified variant that creates a vault, unlocks it and reads an entry) | RNF-08 | Change 2 — encryption and keys (was change 5) | Argon2id and SQLCipher arrive in change 2, and missing JNI keep rules only show up on a minified build, so the first native code is tested on release from the start. The `r8-analyzer` skill is installed then. |

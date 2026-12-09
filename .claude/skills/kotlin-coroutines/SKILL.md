@@ -142,7 +142,8 @@ Never `catch (e: Exception)` here: it would swallow `CancellationException`. If 
 ## 7. Flow and StateFlow
 
 ```kotlin
-private val _state = MutableStateFlow<VaultState>(VaultState.NotCreated)
+// Inside VaultStateMachine, the only writer of the state.
+private val _state = MutableStateFlow<VaultState>(VaultState.Initializing)
 override val state: StateFlow<VaultState> = _state.asStateFlow()
 
 // Lists only exist while unlocked; on lock the flow switches away from the closed DB.
@@ -172,4 +173,4 @@ fun `locks after the idle timeout`() = runTest {
 }
 ```
 
-Cover, with virtual time: auto-lock reset by `onUserInteraction`; lockout waits (30 s, 1, 5, 15 min, 1 h) and countdown emissions; reveal closing at 15 s; clipboard clearing at the timeout and **not** clearing when the clip changed; two concurrent `unlockWithPin` calls counting two attempts; cancellation of `create`, `export` and `unlockWithPin` leaving no partial state and zeroed buffers. Use Turbine-style `test {}` or `backgroundScope.launch { flow.toList(list) }` to assert emissions.
+Cover, with virtual time: auto-lock reset by `onUserInteraction`; lockout waits (30 s, 1, 5, 15 min, 1 h) and countdown emissions; reveal closing at 15 s; clipboard clearing at the timeout and **not** clearing when the clip changed (with focus); without focus, blind clearing only of a sensitive clip whose timer is still running, and a non-sensitive or expired clip left pending until the next focus; the initial `Initializing` → `NotCreated` transition (state is `Initializing` before the scheduler runs); `resetUnrecoverable` leading from `Unrecoverable` to `NotCreated`; two concurrent `unlockWithPin` calls counting two attempts; cancellation of `create`, `export` and `unlockWithPin` leaving no partial state and zeroed buffers. Use Turbine-style `test {}` or `backgroundScope.launch { flow.toList(list) }` to assert emissions.

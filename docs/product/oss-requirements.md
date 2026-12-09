@@ -206,7 +206,7 @@ The screen is organized in sections, from most used to most sensitive. Each row 
 | Requirement | Stories | Data |
 |---|---|---|
 | RF-01, RF-02 | HU-01, HU-02 | `vault.keys` |
-| RF-03 to RF-07, RF-03a, RF-03b | HU-03 to HU-07 | `vault.keys` (`failed_attempts`, `lockout_until`) |
+| RF-03 to RF-07, RF-03a, RF-03b | HU-03 to HU-07 | `vault.keys` (`failed_attempts`, `lockout_remaining_ms`) |
 | RF-08, RF-09 | HU-08 to HU-11 | `entries` + detail tables |
 | RF-10 to RF-12 | HU-12, HU-13 | `entries`, `login_details.username`, `card_details.card_last4` |
 | RF-13 | HU-14 | All |

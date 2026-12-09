@@ -1,4 +1,35 @@
-# Applied only to :vault-sdk on top of detekt.yml: the SDK imports its own internals.
+# Applied only to :vault-sdk on top of detekt.yml: the SDK imports its own internals and never logs.
 style:
   ForbiddenImport:
     active: false
+  # A layered config replaces the list, so the full list is repeated.
+  ForbiddenMethodCall:
+    active: true
+    excludes: ['**/test/**', '**/androidTest/**']
+    methods:
+      - reason: 'print does not allow you to configure the output stream. The SDK does not log.'
+        value: 'kotlin.io.print'
+      - reason: 'println does not allow you to configure the output stream. The SDK does not log.'
+        value: 'kotlin.io.println'
+      - reason: 'The SDK does not log: logs must never carry secrets or user data.'
+        value: 'android.util.Log.v'
+      - reason: 'The SDK does not log: logs must never carry secrets or user data.'
+        value: 'android.util.Log.d'
+      - reason: 'The SDK does not log: logs must never carry secrets or user data.'
+        value: 'android.util.Log.i'
+      - reason: 'The SDK does not log: logs must never carry secrets or user data.'
+        value: 'android.util.Log.w'
+      - reason: 'The SDK does not log: logs must never carry secrets or user data.'
+        value: 'android.util.Log.e'
+      - reason: 'The SDK does not log: logs must never carry secrets or user data.'
+        value: 'android.util.Log.wtf'
+      - reason: 'The SDK does not log: logs must never carry secrets or user data.'
+        value: 'android.util.Log.println'
+      - reason: 'using `BigDecimal(Double)` can result in unexpected floating point precision behavior. Use `BigDecimal.valueOf(Double)` or `String.toBigDecimalOrNull()` instead.'
+        value: 'java.math.BigDecimal.<init>(kotlin.Double)'
+      - reason: 'using `BigDecimal(String)` can result in a `NumberFormatException`. Use `String.toBigDecimalOrNull()`'
+        value: 'java.math.BigDecimal.<init>(kotlin.String)'
+      - reason: 'It is marked as obsolete. Use `kotlin.time.measureTime` instead.'
+        value: 'kotlin.system.measureTimeMillis'
+      - reason: 'runBlocking blocks the calling thread. Use structured concurrency with an owned scope instead.'
+        value: 'kotlinx.coroutines.runBlocking'
