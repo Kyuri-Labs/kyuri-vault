@@ -1,6 +1,7 @@
 package com.kyuri.vault.app.ui.keypad
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
@@ -30,7 +31,10 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
 import com.kyuri.vault.app.R
 import com.kyuri.vault.app.ui.KyuriColors
 import com.kyuri.vault.app.ui.KyuriText
@@ -39,8 +43,11 @@ import com.kyuri.vault.app.ui.TestTags
 /** The PIN length of the policy (closed decision: 6 digits); the SDK does not expose it publicly. */
 internal const val PIN_LENGTH = 6
 
+// Design size (Figma): 80 dp keys, 24 dp gaps, so the pad is 288 dp wide. On narrower windows both scale down
+// together, and a key never goes below the 48 dp minimum touch target.
 private val KeySize = 80.dp
 private val KeySpacing = 24.dp
+private val MinKeySize = 48.dp
 private val KeyShape = RoundedCornerShape(8.dp)
 private const val GRID_ROWS = 3
 private const val GRID_COLUMNS = 3
@@ -81,43 +88,71 @@ internal fun PinPad(
     // The key handler sits outside the focus target so it also sees events when the pad itself holds focus
     // (a hardware keyboard works without tabbing to a key).
     val focusModifier = if (focusRequester != null) Modifier.focusRequester(focusRequester).focusable() else Modifier
-    Column(
-        modifier = modifier
-            .alpha(if (enabled) 1f else KyuriColors.DISABLED_ALPHA)
-            .onPreviewKeyEvent { event -> handleKey(event, KeyAvailability(enabled, canDelete, canConfirm), actions) }
-            .then(focusModifier),
-        verticalArrangement = Arrangement.spacedBy(KeySpacing),
-    ) {
-        for (row in 0 until GRID_ROWS) {
-            Row(horizontalArrangement = Arrangement.spacedBy(KeySpacing)) {
-                for (column in 0 until GRID_COLUMNS) {
-                    DigitKey(digits[row * GRID_COLUMNS + column], enabled, actions)
+    BoxWithConstraints(modifier) {
+        val metrics = keyMetrics(maxWidth)
+        Column(
+            modifier = Modifier
+                .alpha(if (enabled) 1f else KyuriColors.DISABLED_ALPHA)
+                .onPreviewKeyEvent { event ->
+                    handleKey(event, KeyAvailability(enabled, canDelete, canConfirm), actions)
+                }
+                .then(focusModifier),
+            verticalArrangement = Arrangement.spacedBy(metrics.spacing),
+        ) {
+            for (row in 0 until GRID_ROWS) {
+                Row(horizontalArrangement = Arrangement.spacedBy(metrics.spacing)) {
+                    for (column in 0 until GRID_COLUMNS) {
+                        DigitKey(digits[row * GRID_COLUMNS + column], enabled, actions, metrics.key)
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(metrics.spacing)) {
+                val deleteLabel = stringResource(R.string.pin_delete_description)
+                PadKey(
+                    onClick = { actions.onInteraction(); actions.onDelete() },
+                    enabled = canDelete,
+                    colors = keyColors(Color.Black, Color.White),
+                    modifier = Modifier
+                        .size(metrics.key)
+                        .unavailableWhen(enabled && !canDelete)
+                        .semantics { contentDescription = deleteLabel },
+                ) {
+                    Icon(painterResource(R.drawable.ic_pin_delete), contentDescription = null, tint = Color.Unspecified)
+                }
+                DigitKey(digits[LAST_DIGIT_INDEX], enabled, actions, metrics.key)
+                val confirmLabel = stringResource(R.string.pin_confirm_description)
+                PadKey(
+                    onClick = { actions.onInteraction(); actions.onConfirm() },
+                    enabled = canConfirm,
+                    colors = keyColors(KyuriColors.ConfirmGreen, Color.White),
+                    modifier = Modifier
+                        .size(metrics.key)
+                        .unavailableWhen(enabled && !canConfirm)
+                        .testTag(TestTags.PIN_CONFIRM)
+                        .semantics { contentDescription = confirmLabel },
+                ) {
+                    Icon(
+                        painterResource(R.drawable.ic_pin_confirm),
+                        contentDescription = null,
+                        tint = Color.Unspecified,
+                    )
                 }
             }
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(KeySpacing)) {
-            val deleteLabel = stringResource(R.string.pin_delete_description)
-            PadKey(
-                onClick = { actions.onInteraction(); actions.onDelete() },
-                enabled = canDelete,
-                colors = keyColors(Color.Black, Color.White),
-                modifier = Modifier
-                    .unavailableWhen(enabled && !canDelete)
-                    .semantics { contentDescription = deleteLabel },
-            ) { Icon(painterResource(R.drawable.ic_pin_delete), contentDescription = null, tint = Color.Unspecified) }
-            DigitKey(digits[LAST_DIGIT_INDEX], enabled, actions)
-            val confirmLabel = stringResource(R.string.pin_confirm_description)
-            PadKey(
-                onClick = { actions.onInteraction(); actions.onConfirm() },
-                enabled = canConfirm,
-                colors = keyColors(KyuriColors.ConfirmGreen, Color.White),
-                modifier = Modifier
-                    .unavailableWhen(enabled && !canConfirm)
-                    .testTag(TestTags.PIN_CONFIRM)
-                    .semantics { contentDescription = confirmLabel },
-            ) { Icon(painterResource(R.drawable.ic_pin_confirm), contentDescription = null, tint = Color.Unspecified) }
-        }
     }
+}
+
+/** Key size and gap for the available width: the design size when it fits, else both scaled, keys ≥ 48 dp. */
+internal data class KeyMetrics(val key: Dp, val spacing: Dp)
+
+internal fun keyMetrics(availableWidth: Dp): KeyMetrics {
+    val designWidth = KeySize * GRID_COLUMNS + KeySpacing * (GRID_COLUMNS - 1)
+    if (availableWidth >= designWidth) return KeyMetrics(KeySize, KeySpacing)
+    val scale = availableWidth / designWidth
+    return KeyMetrics(
+        key = (KeySize * scale).coerceAtLeast(MinKeySize),
+        spacing = min(KeySpacing, KeySpacing * scale),
+    )
 }
 
 /**
@@ -148,17 +183,18 @@ internal class PinPadActions(
 private class KeyAvailability(val canType: Boolean, val canDelete: Boolean, val canConfirm: Boolean)
 
 @Composable
-private fun DigitKey(digit: Int, enabled: Boolean, actions: PinPadActions) {
+private fun DigitKey(digit: Int, enabled: Boolean, actions: PinPadActions, size: Dp) {
     PadKey(
         onClick = { actions.onInteraction(); actions.onDigit(digit) },
         enabled = enabled,
         colors = keyColors(KyuriColors.KeyGrey, Color.Black),
-        modifier = Modifier.testTag(TestTags.PIN_KEY_PREFIX + digit),
+        modifier = Modifier.size(size).testTag(TestTags.PIN_KEY_PREFIX + digit),
     ) { Text(text = digit.toString(), style = KyuriText.KeyDigit) }
 }
 
 /**
- * One 80 dp key. Disabled colors equal the enabled ones: a locked pad is dimmed as a whole by [PinPad], and a
+ * One key; callers set its square size (80 dp at design size, see [keyMetrics]). Disabled colors equal the
+ * enabled ones: a locked pad is dimmed as a whole by [PinPad], and a
  * single key that is not usable yet is dimmed through [unavailableWhen].
  */
 @Composable
@@ -175,7 +211,7 @@ private fun PadKey(
         shape = KeyShape,
         colors = colors,
         contentPadding = PaddingValues(0.dp),
-        modifier = modifier.size(KeySize),
+        modifier = modifier,
     ) { content() }
 }
 

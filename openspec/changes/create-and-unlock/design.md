@@ -257,6 +257,7 @@ Members are added to interfaces only the SDK implements; the app does not implem
 - **Keypad** composable:
   - 10 digit keys in `KeypadLayout.digits` order, plus delete and ✓;
   - 48 dp minimum targets and no persistent pressed highlight;
+  - keys are 80 dp with 24 dp gaps (Figma) when the pad is 288 dp wide or more; on narrower windows keys and gaps scale down together and a key never goes below 48 dp (found in CI on a 320 dp emulator, task 8.1);
   - ✓ disabled until the input is complete;
   - 6 dots with a content description that announces the count, never the digits.
 - **Visual reference.** The Figma pages PIN and "PIN - Estados" ("PIN - States"), read through the Figma MCP. If it is not authenticated, the implementer stops and asks the orchestrator, who asks the user.

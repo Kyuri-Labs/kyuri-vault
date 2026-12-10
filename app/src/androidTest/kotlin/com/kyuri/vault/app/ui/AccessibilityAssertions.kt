@@ -24,7 +24,9 @@ private fun SemanticsNode.describe(): String {
 /**
  * Every interactive node (clickable or text field) has a label and a touch target of at least 48 dp.
  *
- * The target is measured with the layout bounds ([SemanticsNode.boundsInRoot]). `touchBoundsInRoot` is NOT used:
+ * The target is the node's own layout size ([SemanticsNode.size]). `boundsInRoot` is NOT used: it is clipped by
+ * scrolling parents, so a key partly scrolled out of a short window (a 320x640 dp phone) would look 32 dp tall.
+ * `touchBoundsInRoot` is NOT used either:
  * Compose hit testing already pads every pointer-input node to the platform minimum touch target (48 dp), so it reports
  * 48 dp even for a 40 dp custom clickable and could never fail. `minimumInteractiveComponentSize` is a layout
  * modifier that really grows the node, so Material components pass on their layout bounds, while a custom 40 dp
@@ -41,9 +43,8 @@ internal fun ComposeContentTestRule.assertClickablesAreAccessible(requireClickab
         if (node.accessibleLabel().isNullOrBlank()) {
             failures += "Interactive ${node.describe()} has no content description or text"
         }
-        val bounds = node.boundsInRoot
-        val widthDp = bounds.width / density
-        val heightDp = bounds.height / density
+        val widthDp = node.size.width / density
+        val heightDp = node.size.height / density
         if (widthDp < MIN_TOUCH_TARGET_DP || heightDp < MIN_TOUCH_TARGET_DP) {
             failures += "Touch target of ${node.describe()} is ${widthDp}x$heightDp dp, expected at least " +
                 "${MIN_TOUCH_TARGET_DP}x$MIN_TOUCH_TARGET_DP dp"
