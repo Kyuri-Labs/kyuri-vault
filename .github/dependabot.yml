@@ -9,6 +9,10 @@ updates:
       # compileSdk 37.0 until the user decides to move. Remove this entry when compileSdk changes.
       - dependency-name: "androidx.compose:compose-bom"
         versions: [">= 2026.11.00"]
+      # Kotlin stays on 2.4.x (decision D4 in docs/architecture/oss-tech-stack.md): detekt 2.x does not
+      # support Kotlin 2.5 yet. Remove this entry when detekt supports Kotlin 2.5.
+      - dependency-name: "org.jetbrains.kotlin*"
+        versions: [">= 2.5.0"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
