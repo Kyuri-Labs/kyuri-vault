@@ -1,5 +1,6 @@
 package com.kyuri.vault
 
+import com.kyuri.vault.setup.TrivialPinReason
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Test
@@ -27,6 +28,8 @@ class VaultErrorTest {
         assertEquals("Storage(problem=DATABASE)", VaultError.Storage(StorageProblem.DATABASE).toString())
         assertEquals("Storage(problem=DISK_FULL)", VaultError.Storage(StorageProblem.DISK_FULL).toString())
         assertEquals("Storage(problem=IO)", VaultError.Storage(StorageProblem.IO).toString())
+        assertEquals("WeakPin(reason=SEQUENCE)", VaultError.WeakPin(TrivialPinReason.SEQUENCE).toString())
+        assertEquals("WeakPin(reason=null)", VaultError.WeakPin(null).toString())
         assertEquals("BackupUnsupportedVersion(version=7)", VaultError.BackupUnsupportedVersion(7).toString())
     }
 
@@ -52,6 +55,7 @@ class VaultErrorTest {
                 VaultError.AlreadyCreated,
                 VaultError.AuthTokenInvalid,
                 VaultError.PinMismatch,
+                VaultError.WeakPin(null),
                 VaultError.UnrecoverableNotAcknowledged,
                 VaultError.NotFound,
                 VaultError.KeyInvalidated,
@@ -72,6 +76,7 @@ class VaultErrorTest {
                     VaultError.AlreadyCreated -> "AlreadyCreated"
                     VaultError.AuthTokenInvalid -> "AuthTokenInvalid"
                     VaultError.PinMismatch -> "PinMismatch"
+                    is VaultError.WeakPin -> "WeakPin"
                     VaultError.UnrecoverableNotAcknowledged -> "UnrecoverableNotAcknowledged"
                     VaultError.NotFound -> "NotFound"
                     VaultError.KeyInvalidated -> "KeyInvalidated"

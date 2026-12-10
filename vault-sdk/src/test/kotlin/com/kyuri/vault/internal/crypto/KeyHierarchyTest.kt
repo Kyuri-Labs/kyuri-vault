@@ -1,9 +1,11 @@
 package com.kyuri.vault.internal.crypto
 
+import com.kyuri.vault.StorageProblem
 import com.kyuri.vault.VaultError
 import com.kyuri.vault.VaultResult
 import com.kyuri.vault.internal.TestDispatchers
 import com.kyuri.vault.internal.keystore.DeviceSecretProvider
+import com.kyuri.vault.internal.keystore.KeystoreOutcome
 import com.kyuri.vault.policy.KdfParams
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -30,15 +32,15 @@ class KeyHierarchyTest {
     private val pinSecret = ByteArray(32) { (it + 10).toByte() }
     private val deviceSecret = ByteArray(32) { (it + 50).toByte() }
 
-    private class FakeDevice(private val result: () -> VaultResult<ByteArray>) : DeviceSecretProvider {
+    private class FakeDevice(private val result: () -> KeystoreOutcome<ByteArray>) : DeviceSecretProvider {
         var calls = 0
         var lastSalt: ByteArray? = null
         var handedOut: ByteArray? = null
 
-        override suspend fun compute(salt: ByteArray): VaultResult<ByteArray> {
+        override suspend fun compute(salt: ByteArray): KeystoreOutcome<ByteArray> {
             calls++
             lastSalt = salt.copyOf()
-            return result().also { if (it is VaultResult.Success) handedOut = it.value }
+            return result().also { if (it is KeystoreOutcome.Success) handedOut = it.value }
         }
     }
 
@@ -171,7 +173,7 @@ class KeyHierarchyTest {
 
     @Test
     fun `deriveKek combines both secrets, asks the Keystore with the salt, and zeroes its copies`() = runTest {
-        val device = FakeDevice { VaultResult.Success(deviceSecret.copyOf()) }
+        val device = FakeDevice { KeystoreOutcome.Success(deviceSecret.copyOf()) }
         val argon2 = FakeArgon2(pinSecret)
         val result = hierarchy(device, argon2).deriveKek("123456".toCharArray(), salt, KdfParams.DEFAULT)
         val expected = hkdf32(pinSecret + deviceSecret, salt, "kyuri/kek-pin/v1")
@@ -184,7 +186,7 @@ class KeyHierarchyTest {
     @Test
     fun `a locked device returns Locked before any derivation`() = runTest {
         val argon2 = FakeArgon2(pinSecret)
-        val result = hierarchy(FakeDevice { VaultResult.Failure(VaultError.Locked) }, argon2)
+        val result = hierarchy(FakeDevice { KeystoreOutcome.DeviceLocked }, argon2)
             .deriveKek("123456".toCharArray(), salt, KdfParams.DEFAULT)
         assertEquals(VaultResult.Failure(VaultError.Locked), result)
         assertEquals(0, argon2.calls)
@@ -193,15 +195,32 @@ class KeyHierarchyTest {
     @Test
     fun `a missing Keystore key returns KeyInvalidated before any derivation`() = runTest {
         val argon2 = FakeArgon2(pinSecret)
-        val result = hierarchy(FakeDevice { VaultResult.Failure(VaultError.KeyInvalidated) }, argon2)
+        val result = hierarchy(FakeDevice { KeystoreOutcome.Failure(VaultError.KeyInvalidated) }, argon2)
             .deriveKek("123456".toCharArray(), salt, KdfParams.DEFAULT)
         assertEquals(VaultResult.Failure(VaultError.KeyInvalidated), result)
         assertEquals(0, argon2.calls)
     }
 
     @Test
+    fun `Locked comes only from the device-locked refusal, never from another Keystore failure`() = runTest {
+        val others = listOf(
+            VaultError.KeyInvalidated,
+            VaultError.Storage(StorageProblem.IO),
+            VaultError.Storage(StorageProblem.DATABASE),
+            VaultError.IntegrityFailure,
+        )
+        others.forEach { error ->
+            val argon2 = FakeArgon2(pinSecret)
+            val result = hierarchy(FakeDevice { KeystoreOutcome.Failure(error) }, argon2)
+                .deriveKek("123456".toCharArray(), salt, KdfParams.DEFAULT)
+            assertEquals(VaultResult.Failure(error), result)
+            assertEquals(0, argon2.calls)
+        }
+    }
+
+    @Test
     fun `insufficient memory returns the typed error and zeroes the device secret`() = runTest {
-        val device = FakeDevice { VaultResult.Success(deviceSecret.copyOf()) }
+        val device = FakeDevice { KeystoreOutcome.Success(deviceSecret.copyOf()) }
         val failing = object : Argon2Engine {
             override fun hash(password: ByteBuffer, salt: ByteBuffer, params: KdfParams, hashLength: Int): ByteBuffer =
                 throw com.lambdapioneer.argon2kt.Argon2Exception.fromErrorCode(-22)

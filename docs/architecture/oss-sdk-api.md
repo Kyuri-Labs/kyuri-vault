@@ -33,16 +33,22 @@ The catalog below is the target API. The versioned dump is `vault-sdk/api/vault-
 | `KyuriVault.create(context: Context, config: VaultConfig = VaultConfig())` | `project-foundation`, `encryption-and-keys` | In code | Single instance per process; a different `config` throws `IllegalStateException` (programming error). |
 | `VaultState.NotCreated` | `project-foundation` | In code | |
 | `VaultState.Initializing` | `engineering-standards-alignment` | In code | Initial value until the SDK has inspected the device. |
-| `VaultState.Locked`, `VaultState.Unlocked`, `Lockout` | `engineering-standards-alignment` | Planned (change 3) | `Lockout.until: Instant?` replaced by `waiting: Boolean`; countdown in `VaultSession.lockoutCountdown`. |
-| `VaultState.Unrecoverable`, `UnrecoverableReason`, `VaultSetup.resetUnrecoverable` | `engineering-standards-alignment` | Planned (change 3) | |
+| `VaultState.Locked(biometricEnabled, biometricInvalidated, lockout)`, `VaultState.Unlocked`, `VaultState.Unrecoverable(reason)`, `Lockout`, `UnrecoverableReason` | `create-and-unlock` | In code | `Lockout.until: Instant?` replaced by `waiting: Boolean`; countdown in `VaultSession.lockoutCountdown`. The biometric fields of `Locked` are always `false` until biometrics arrive, so adding them later does not change the type. |
+| `KyuriVault.setup`, `KyuriVault.keypad`, `KyuriVault.session` | `create-and-unlock` | In code | Members added to an interface only the SDK implements. The other sub-components of section 3 are still planned. |
+| `VaultSetup` (`validatePin`, `create`, `resetUnrecoverable`) in `com.kyuri.vault.setup` | `create-and-unlock` | In code | `create` records the policy KDF parameters (D15) and returns `WeakPin`, `PinMismatch`, `UnrecoverableNotAcknowledged`, `AlreadyCreated`, `InvalidState`, `InsufficientMemory`, `KeyInvalidated`, `Locked` or `Storage`. `resetUnrecoverable` needs the exact phrase `BORRAR`. `biometricAvailability` is deferred. |
+| `PinValidation` (`Valid`, `Incomplete`, `Trivial(reason)`), `TrivialPinReason` | `create-and-unlock` | In code | Reasons: `ALL_SAME`, `SEQUENCE`, `REPETITION`, `COMMON`. |
+| `PinKeypad` (`newLayout`, `newInput`), `KeypadMode`, `KeypadLayout` in `com.kyuri.vault.keypad` | `create-and-unlock` | In code | `SHUFFLED` uses `SecureRandom` and Fisher-Yates; `FIXED` is `1 2 3 4 5 6 7 8 9 0`. `KeypadLayout` has an internal constructor. |
+| `PinInput` | `create-and-unlock` | In code | `CharArray(pinLength)` zeroed on `clear`/`close`, digits `0..9` only, `append` beyond the length is ignored, thread-safe `close`, `toString()` is `PinInput(***)`. Internal constructor: only `PinKeypad.newInput` builds one. |
+| `VaultSession` (`unlockWithPin`, `lock`, `onUserInteraction`, `lockoutCountdown`), `UnlockResult` (`Success`, `WrongPin`, `LockedOut`, `VaultWiped`, `Failure`), `LockReason` in `com.kyuri.vault.session` | `create-and-unlock` | In code | No `UnlockResult.BiometricInvalidated` and no biometric members yet (biometrics are out of this change). `LockReason.TOO_MANY_ATTEMPTS` and `WIPED` are declared; this change does not lock with them. |
 | `VaultConfig` (without `clock`) | `engineering-standards-alignment` | In code | `data class`, structural equality; `VaultClock` is internal. |
-| `VaultSession.biometricUnlockRequest`, `ReAuthenticator.biometricRequest`, `SecuritySettings.biometricEnrollRequest` as `suspend` | `engineering-standards-alignment` | Planned (change 3) | Keystore work off the main thread. |
-| `UnlockResult.LockedOut(remaining)`, `ReAuthResult.LockedOut(remaining)`, `ReAuthResult.WrongPin.attemptsBeforeWipe`, `ReAuthResult.VaultWiped`, `LockReason.TOO_MANY_ATTEMPTS` | `engineering-standards-alignment` | Planned (change 3) | |
+| `VaultSession.biometricUnlockRequest`, `ReAuthenticator.biometricRequest`, `SecuritySettings.biometricEnrollRequest` as `suspend` | `engineering-standards-alignment` | Planned (biometrics change) | Keystore work off the main thread. |
+| `ReAuthResult.LockedOut(remaining)`, `ReAuthResult.WrongPin.attemptsBeforeWipe`, `ReAuthResult.VaultWiped` | `engineering-standards-alignment` | Planned (re-authentication change) | The `UnlockResult` and `LockReason` counterparts are in code (see above). |
 | `PasswordGenerator.generatePassphrase` as `suspend` | `engineering-standards-alignment` | Planned | Word list loaded off the main thread. |
 | `EntryDraft` subtypes as regular classes | `engineering-standards-alignment` | Planned (change 4) | No `data class`: no `copy` aliasing secrets. |
 | `SecretValue` (with `length`, `useChars` not `inline`, `wrap`) | `engineering-standards-alignment` | In code | Thread-safe close; use after close throws. |
 | `VaultError.InsufficientMemory`, `VaultError.InvalidState` | `engineering-standards-alignment` | In code | |
-| `VaultResult`, `StorageProblem`, and the `VaultError` entries `Locked`, `AlreadyCreated`, `AuthTokenInvalid`, `PinMismatch`, `UnrecoverableNotAcknowledged`, `NotFound`, `KeyInvalidated`, `IntegrityFailure`, `Storage`, `BackupWrongPassword`, `BackupCorrupted`, `BackupUnsupportedVersion`, `ConfirmationMismatch` | `encryption-and-keys` | In code | `AuthRequired`, `WeakPin`, `Validation` and `ExportPassword` stay planned until their payload types exist. |
+| `VaultResult`, `StorageProblem`, and the `VaultError` entries `Locked`, `AlreadyCreated`, `AuthTokenInvalid`, `PinMismatch`, `UnrecoverableNotAcknowledged`, `NotFound`, `KeyInvalidated`, `IntegrityFailure`, `Storage`, `BackupWrongPassword`, `BackupCorrupted`, `BackupUnsupportedVersion`, `ConfirmationMismatch` | `encryption-and-keys` | In code | `AuthRequired`, `Validation` and `ExportPassword` stay planned until their payload types exist. |
+| `VaultError.WeakPin(reason: TrivialPinReason?)` | `create-and-unlock` | In code | Returned by `setup.create`: `reason` is a `TrivialPinReason` when the PIN is trivial and `null` when it is incomplete. The catalog listed it as planned until its payload type existed. |
 | `SecurityPolicy`, `KdfParams`, `AutoLockTimeout`, `ClipboardTimeout` | `encryption-and-keys` | In code | Validated in `init`; `MINIMUMS` equals `DEFAULT`. |
 | `PinnedHttpClientFactory`, `CertificatePins` | `engineering-standards-alignment` | Removed from the public API | Internal; tested with MockWebServer inside the SDK. |
 | Everything else in section 3 | — | Planned | |
@@ -191,7 +197,13 @@ public enum class ClipboardTimeout(public val duration: Duration) {
 public interface VaultSetup {
     public fun validatePin(pin: PinInput): PinValidation
     public fun biometricAvailability(): BiometricAvailability
-    /** Generates the VK, calibrates Argon2id, creates `kyuri_vault_pin_v1` and writes `vault.keys`. */
+    /**
+     * Creates the vault: generates the VK, records the policy KDF parameters (never lower ones), creates
+     * `kyuri_vault_pin_v1` and `kyuri_vault_attempts_v1`, and writes `vault.keys`. A failed or cancelled
+     * creation leaves no key or file behind. Main-safe; the SDK borrows `pin` and `confirmation`.
+     * Errors: `WeakPin`, `PinMismatch`, `UnrecoverableNotAcknowledged`, `AlreadyCreated`, `InvalidState`,
+     * `InsufficientMemory`, `KeyInvalidated`, `Locked`, `Storage`.
+     */
     public suspend fun create(
         pin: PinInput,
         confirmation: PinInput,
@@ -263,6 +275,7 @@ public sealed interface UnlockResult {
     public data object Success : UnlockResult
     public data class WrongPin(val attemptsBeforeLockout: Int, val attemptsBeforeWipe: Int?) : UnlockResult
     public data class LockedOut(val remaining: Duration) : UnlockResult
+    /** Planned with biometrics; not in the current code. */
     public data object BiometricInvalidated : UnlockResult
     /** The wipe attempt was reached (RF-28): the state moves to `NotCreated`. */
     public data object VaultWiped : UnlockResult
@@ -589,7 +602,8 @@ public sealed interface VaultError {
     public data class AuthRequired(val purpose: AuthPurpose) : VaultError
     public data object AuthTokenInvalid : VaultError        // expired, already used or for another purpose
     public data object PinMismatch : VaultError
-    public data class WeakPin(val reason: TrivialPinReason) : VaultError
+    /** `reason` is `null` when the PIN is incomplete. */
+    public data class WeakPin(val reason: TrivialPinReason?) : VaultError
     public data object UnrecoverableNotAcknowledged : VaultError
     public data class Validation(val report: ValidationReport) : VaultError
     public data object NotFound : VaultError
@@ -625,9 +639,9 @@ They are not API. They are listed to know where each rule lives.
 
 | `internal` package | Content |
 |---|---|
-| `crypto` | Built: `Argon2Kdf` (Argon2id, one at a time), `Hkdf` (RFC 5869), `AesGcm`, `FieldCipher` (AES-256-GCM, AAD `entry_id:column:ver`), `VaultKeyWrapper`, `KeyHierarchy`. Planned: `KdfCalibrator` |
-| `keystore` | Built: `DeviceSecretKey` (`kyuri_vault_pin_v1`). Planned: `BiometricWrapKey` (`kyuri_vault_wrap_v1`), `AttemptsMacKey`, `KeyStorageInspector` |
-| `keys` | Built: `VaultKeyHolder` (VK in memory, zeroed on lock). Planned: `VaultKeysFile` (`vault.keys`) |
+| `crypto` | Built: `Argon2Kdf` (Argon2id, one at a time), `Hkdf` (RFC 5869), `AesGcm`, `FieldCipher` (AES-256-GCM, AAD `entry_id:column:ver`), `VaultKeyWrapper`, `KeyHierarchy`. There is no calibrator: the policy KDF parameters are recorded as they are. |
+| `keystore` | Built: `DeviceSecretKey` (`kyuri_vault_pin_v1`), `KeystoreHmacKey` (the HMAC key pattern behind both `kyuri_vault_pin_v1` and `kyuri_vault_attempts_v1`). Planned: `BiometricWrapKey` (`kyuri_vault_wrap_v1`), `KeyStorageInspector` |
+| `keys` | Built: `VaultKeyHolder` (VK in memory, zeroed on lock), `KeysFileCodec` (binary format of `vault.keys`), `KeysFileStore` (`AtomicFile` plus `vault.keys.prev`), `AttemptsMac` |
 | `storage` | Built: `SqlCipherFactory`, `RawDatabaseKey`. Planned: `VaultDatabase`, DAOs and Room entities (section 8 of the database document) |
 | `policy` | `PolicyEnforcer`, `AttemptCounter`, `LockoutCalculator`, `TrivialPinRules`, `IdleTimer` |
 | `keypad` | `ShuffledLayoutFactory` (Fisher–Yates with `SecureRandom`) |

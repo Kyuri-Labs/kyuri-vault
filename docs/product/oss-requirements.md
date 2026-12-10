@@ -199,7 +199,7 @@ The screen is organized in sections, from most used to most sensitive. Each row 
 | Assumption | The user accepts that forgetting the PIN without active biometrics means losing the vault. |
 | Risk | A rooted device or an app hooked at runtime can read secrets while the vault is open. It is documented in the threat model; the OSS does not try to prevent it. |
 | Risk | The PIN has only 1,000,000 combinations. The real protection is the Keystore secret plus the increasing wait: without the device no brute force is possible, and with it, without root, each attempt costs time. On a rooted device, or with the app hooked, the attacker can ask the app once for the value derived from the Keystore (it depends on the salt, not the PIN), take it away and try the PINs on their own machine, without waits or attempt limits. Only the cost of Argon2id per attempt slows them down: with 64 MiB and 3 iterations it is estimated at a few hours for the 1,000,000 PINs on a desktop machine, without specialized hardware. The OSS does not prevent it and it is documented. Product decision: the 6-digit PIN is kept and no long password is offered as an alternative. That is why the exported backup, which leaves the device, requires a long password and never the PIN. |
-| Risk | Argon2id parameters that are too high on low-end devices can exhaust memory. They are calibrated when creating the vault and stored in `vault.keys`. |
+| Risk | Argon2id parameters that are too high on low-end devices can exhaust memory. The SDK does not calibrate or lower them: it records the policy KDF parameters in `vault.keys` when creating the vault, uses exactly those values on every unlock, and returns `InsufficientMemory` when the memory cannot be allocated. |
 
 ## 8. Traceability
 

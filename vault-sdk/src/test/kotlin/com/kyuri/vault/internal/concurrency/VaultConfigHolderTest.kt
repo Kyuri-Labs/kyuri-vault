@@ -3,6 +3,12 @@ package com.kyuri.vault.internal.concurrency
 import com.kyuri.vault.KyuriVault
 import com.kyuri.vault.VaultConfig
 import com.kyuri.vault.VaultState
+import com.kyuri.vault.internal.DefaultPinKeypad
+import com.kyuri.vault.internal.UnusedVaultSession
+import com.kyuri.vault.internal.UnusedVaultSetup
+import com.kyuri.vault.keypad.PinKeypad
+import com.kyuri.vault.session.VaultSession
+import com.kyuri.vault.setup.VaultSetup
 import com.kyuri.vault.policy.KdfParams
 import com.kyuri.vault.policy.SecurityPolicy
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,6 +26,9 @@ import kotlin.time.Duration.Companion.seconds
 class VaultConfigHolderTest {
     private class FakeVault : KyuriVault {
         override val state: StateFlow<VaultState> = MutableStateFlow(VaultState.NotCreated)
+        override val setup: VaultSetup = UnusedVaultSetup()
+        override val keypad: PinKeypad = DefaultPinKeypad(pinLength = 6)
+        override val session: VaultSession = UnusedVaultSession()
     }
 
     private val mismatchMessage = "KyuriVault already created with a different VaultConfig"

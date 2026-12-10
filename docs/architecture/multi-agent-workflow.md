@@ -106,7 +106,7 @@ Project skills live in `.claude/skills/<name>/SKILL.md`. They turn the engineeri
 | `design-patterns` | Patterns the project uses, where, when not to use them, and anti-patterns |
 | `compose-screen` | How to build a screen: ViewModel, immutable state, strings, `FLAG_SECURE`, accessibility, UI tests |
 | `sdk-api-change` | Procedure for changing the SDK public API |
-| `anr-audit-and-fix`, `android-intent-security` | Official Android skills (section 6.1) |
+| `anr-audit-and-fix`, `android-intent-security`, `r8-analyzer`, `edge-to-edge`, `navigation-3` | Official Android skills (section 6.1) |
 
 Which role uses each skill:
 
@@ -131,7 +131,8 @@ Copied unmodified from the official [android/skills](https://github.com/android/
 | `anr-audit-and-fix` | Installed | Reviewing main-thread safety of SDK entry points and app lifecycle code (complements `kotlin-coroutines`) | Self-check of code that runs on the main thread |
 | `android-intent-security` | Installed | Reviewing manifest, exported components and `PendingIntent`s (complements MASVS-PLATFORM in `android-security-review`) | Building anything that touches the manifest or intents |
 | `r8-analyzer` | Installed (change `encryption-and-keys`) | Reviewing keep rules; the SDK's deliberate duplicates of argon2kt and SQLCipher rules stay even if flagged as redundant (see its `UPSTREAM.md`) | Writing keep rules |
-| `edge-to-edge` | **Install in the first change with screens** | Reviewing insets | Building screens (alongside `compose-screen`) |
+| `edge-to-edge` | Installed (change `create-and-unlock`) | Reviewing insets | Building screens (alongside `compose-screen`) |
+| `navigation-3` | Installed (change `create-and-unlock`) | Reviewing navigation: the back stack follows `VaultState`, keys carry no secrets, no deep links (see its `UPSTREAM.md`) | Building navigation, entries and ViewModel scoping (alongside `compose-screen`) |
 | `agp-9-upgrade` | **Do not install.** Its steps remove `android.builtInKotlin=false` and `android.newDsl=false`, which breaks `checkKotlinAbi` (tech stack decision D7). Reconsider when KGP ABI validation supports AGP built-in Kotlin | — | — |
 
 ## 7. Configuration in Claude Code

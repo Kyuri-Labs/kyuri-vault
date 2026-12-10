@@ -1,11 +1,31 @@
 public abstract interface class com/kyuri/vault/KyuriVault {
 	public static final field Companion Lcom/kyuri/vault/KyuriVault$Companion;
+	public abstract fun getKeypad ()Lcom/kyuri/vault/keypad/PinKeypad;
+	public abstract fun getSession ()Lcom/kyuri/vault/session/VaultSession;
+	public abstract fun getSetup ()Lcom/kyuri/vault/setup/VaultSetup;
 	public abstract fun getState ()Lkotlinx/coroutines/flow/StateFlow;
 }
 
 public final class com/kyuri/vault/KyuriVault$Companion {
 	public final fun create (Landroid/content/Context;Lcom/kyuri/vault/VaultConfig;)Lcom/kyuri/vault/KyuriVault;
 	public static synthetic fun create$default (Lcom/kyuri/vault/KyuriVault$Companion;Landroid/content/Context;Lcom/kyuri/vault/VaultConfig;ILjava/lang/Object;)Lcom/kyuri/vault/KyuriVault;
+}
+
+public final class com/kyuri/vault/Lockout {
+	public fun <init> (IZILjava/lang/Integer;)V
+	public final fun component1 ()I
+	public final fun component2 ()Z
+	public final fun component3 ()I
+	public final fun component4 ()Ljava/lang/Integer;
+	public final fun copy (IZILjava/lang/Integer;)Lcom/kyuri/vault/Lockout;
+	public static synthetic fun copy$default (Lcom/kyuri/vault/Lockout;IZILjava/lang/Integer;ILjava/lang/Object;)Lcom/kyuri/vault/Lockout;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAttemptsBeforeLockout ()I
+	public final fun getFailedAttempts ()I
+	public final fun getWaiting ()Z
+	public final fun getWipeAtAttempt ()Ljava/lang/Integer;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
 }
 
 public final class com/kyuri/vault/StorageProblem : java/lang/Enum {
@@ -15,6 +35,15 @@ public final class com/kyuri/vault/StorageProblem : java/lang/Enum {
 	public static fun getEntries ()Lkotlin/enums/EnumEntries;
 	public static fun valueOf (Ljava/lang/String;)Lcom/kyuri/vault/StorageProblem;
 	public static fun values ()[Lcom/kyuri/vault/StorageProblem;
+}
+
+public final class com/kyuri/vault/UnrecoverableReason : java/lang/Enum {
+	public static final field ATTEMPTS_MAC_UNVERIFIABLE Lcom/kyuri/vault/UnrecoverableReason;
+	public static final field KEYS_FILE_CORRUPTED Lcom/kyuri/vault/UnrecoverableReason;
+	public static final field KEY_INVALIDATED Lcom/kyuri/vault/UnrecoverableReason;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/kyuri/vault/UnrecoverableReason;
+	public static fun values ()[Lcom/kyuri/vault/UnrecoverableReason;
 }
 
 public final class com/kyuri/vault/VaultConfig {
@@ -148,6 +177,17 @@ public final class com/kyuri/vault/VaultError$UnrecoverableNotAcknowledged : com
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/kyuri/vault/VaultError$WeakPin : com/kyuri/vault/VaultError {
+	public fun <init> (Lcom/kyuri/vault/setup/TrivialPinReason;)V
+	public final fun component1 ()Lcom/kyuri/vault/setup/TrivialPinReason;
+	public final fun copy (Lcom/kyuri/vault/setup/TrivialPinReason;)Lcom/kyuri/vault/VaultError$WeakPin;
+	public static synthetic fun copy$default (Lcom/kyuri/vault/VaultError$WeakPin;Lcom/kyuri/vault/setup/TrivialPinReason;ILjava/lang/Object;)Lcom/kyuri/vault/VaultError$WeakPin;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getReason ()Lcom/kyuri/vault/setup/TrivialPinReason;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public abstract interface class com/kyuri/vault/VaultResult {
 }
 
@@ -183,11 +223,72 @@ public final class com/kyuri/vault/VaultState$Initializing : com/kyuri/vault/Vau
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/kyuri/vault/VaultState$Locked : com/kyuri/vault/VaultState {
+	public fun <init> (ZZLcom/kyuri/vault/Lockout;)V
+	public final fun component1 ()Z
+	public final fun component2 ()Z
+	public final fun component3 ()Lcom/kyuri/vault/Lockout;
+	public final fun copy (ZZLcom/kyuri/vault/Lockout;)Lcom/kyuri/vault/VaultState$Locked;
+	public static synthetic fun copy$default (Lcom/kyuri/vault/VaultState$Locked;ZZLcom/kyuri/vault/Lockout;ILjava/lang/Object;)Lcom/kyuri/vault/VaultState$Locked;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getBiometricEnabled ()Z
+	public final fun getBiometricInvalidated ()Z
+	public final fun getLockout ()Lcom/kyuri/vault/Lockout;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/kyuri/vault/VaultState$NotCreated : com/kyuri/vault/VaultState {
 	public static final field INSTANCE Lcom/kyuri/vault/VaultState$NotCreated;
 	public fun equals (Ljava/lang/Object;)Z
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/VaultState$Unlocked : com/kyuri/vault/VaultState {
+	public static final field INSTANCE Lcom/kyuri/vault/VaultState$Unlocked;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/VaultState$Unrecoverable : com/kyuri/vault/VaultState {
+	public fun <init> (Lcom/kyuri/vault/UnrecoverableReason;)V
+	public final fun component1 ()Lcom/kyuri/vault/UnrecoverableReason;
+	public final fun copy (Lcom/kyuri/vault/UnrecoverableReason;)Lcom/kyuri/vault/VaultState$Unrecoverable;
+	public static synthetic fun copy$default (Lcom/kyuri/vault/VaultState$Unrecoverable;Lcom/kyuri/vault/UnrecoverableReason;ILjava/lang/Object;)Lcom/kyuri/vault/VaultState$Unrecoverable;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getReason ()Lcom/kyuri/vault/UnrecoverableReason;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/keypad/KeypadLayout {
+	public final fun getDigits ()Ljava/util/List;
+	public final fun getMode ()Lcom/kyuri/vault/keypad/KeypadMode;
+}
+
+public final class com/kyuri/vault/keypad/KeypadMode : java/lang/Enum {
+	public static final field FIXED Lcom/kyuri/vault/keypad/KeypadMode;
+	public static final field SHUFFLED Lcom/kyuri/vault/keypad/KeypadMode;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/kyuri/vault/keypad/KeypadMode;
+	public static fun values ()[Lcom/kyuri/vault/keypad/KeypadMode;
+}
+
+public final class com/kyuri/vault/keypad/PinInput : java/lang/AutoCloseable {
+	public final fun append (I)V
+	public final fun clear ()V
+	public fun close ()V
+	public final fun getLength ()I
+	public final fun isComplete ()Z
+	public final fun removeLast ()V
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/kyuri/vault/keypad/PinKeypad {
+	public abstract fun newInput ()Lcom/kyuri/vault/keypad/PinInput;
+	public abstract fun newLayout (Lcom/kyuri/vault/keypad/KeypadMode;)Lcom/kyuri/vault/keypad/KeypadLayout;
 }
 
 public final class com/kyuri/vault/policy/AutoLockTimeout : java/lang/Enum {
@@ -281,5 +382,124 @@ public final class com/kyuri/vault/secrets/SecretValue : java/lang/AutoCloseable
 
 public final class com/kyuri/vault/secrets/SecretValue$Companion {
 	public final fun wrap ([C)Lcom/kyuri/vault/secrets/SecretValue;
+}
+
+public final class com/kyuri/vault/session/LockReason : java/lang/Enum {
+	public static final field BACKGROUND_TIMEOUT Lcom/kyuri/vault/session/LockReason;
+	public static final field IDLE_TIMEOUT Lcom/kyuri/vault/session/LockReason;
+	public static final field MANUAL Lcom/kyuri/vault/session/LockReason;
+	public static final field TOO_MANY_ATTEMPTS Lcom/kyuri/vault/session/LockReason;
+	public static final field WIPED Lcom/kyuri/vault/session/LockReason;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/kyuri/vault/session/LockReason;
+	public static fun values ()[Lcom/kyuri/vault/session/LockReason;
+}
+
+public abstract interface class com/kyuri/vault/session/UnlockResult {
+}
+
+public final class com/kyuri/vault/session/UnlockResult$Failure : com/kyuri/vault/session/UnlockResult {
+	public fun <init> (Lcom/kyuri/vault/VaultError;)V
+	public final fun component1 ()Lcom/kyuri/vault/VaultError;
+	public final fun copy (Lcom/kyuri/vault/VaultError;)Lcom/kyuri/vault/session/UnlockResult$Failure;
+	public static synthetic fun copy$default (Lcom/kyuri/vault/session/UnlockResult$Failure;Lcom/kyuri/vault/VaultError;ILjava/lang/Object;)Lcom/kyuri/vault/session/UnlockResult$Failure;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getError ()Lcom/kyuri/vault/VaultError;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/session/UnlockResult$LockedOut : com/kyuri/vault/session/UnlockResult {
+	public synthetic fun <init> (JLkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-UwyO8pc ()J
+	public final fun copy-LRDsOJo (J)Lcom/kyuri/vault/session/UnlockResult$LockedOut;
+	public static synthetic fun copy-LRDsOJo$default (Lcom/kyuri/vault/session/UnlockResult$LockedOut;JILjava/lang/Object;)Lcom/kyuri/vault/session/UnlockResult$LockedOut;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getRemaining-UwyO8pc ()J
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/session/UnlockResult$Success : com/kyuri/vault/session/UnlockResult {
+	public static final field INSTANCE Lcom/kyuri/vault/session/UnlockResult$Success;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/session/UnlockResult$VaultWiped : com/kyuri/vault/session/UnlockResult {
+	public static final field INSTANCE Lcom/kyuri/vault/session/UnlockResult$VaultWiped;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/session/UnlockResult$WrongPin : com/kyuri/vault/session/UnlockResult {
+	public fun <init> (ILjava/lang/Integer;)V
+	public final fun component1 ()I
+	public final fun component2 ()Ljava/lang/Integer;
+	public final fun copy (ILjava/lang/Integer;)Lcom/kyuri/vault/session/UnlockResult$WrongPin;
+	public static synthetic fun copy$default (Lcom/kyuri/vault/session/UnlockResult$WrongPin;ILjava/lang/Integer;ILjava/lang/Object;)Lcom/kyuri/vault/session/UnlockResult$WrongPin;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getAttemptsBeforeLockout ()I
+	public final fun getAttemptsBeforeWipe ()Ljava/lang/Integer;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/kyuri/vault/session/VaultSession {
+	public abstract fun getLockoutCountdown ()Lkotlinx/coroutines/flow/StateFlow;
+	public abstract fun lock (Lcom/kyuri/vault/session/LockReason;)V
+	public static synthetic fun lock$default (Lcom/kyuri/vault/session/VaultSession;Lcom/kyuri/vault/session/LockReason;ILjava/lang/Object;)V
+	public abstract fun onUserInteraction ()V
+	public abstract fun unlockWithPin (Lcom/kyuri/vault/keypad/PinInput;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+}
+
+public final class com/kyuri/vault/session/VaultSession$DefaultImpls {
+	public static synthetic fun lock$default (Lcom/kyuri/vault/session/VaultSession;Lcom/kyuri/vault/session/LockReason;ILjava/lang/Object;)V
+}
+
+public abstract interface class com/kyuri/vault/setup/PinValidation {
+}
+
+public final class com/kyuri/vault/setup/PinValidation$Incomplete : com/kyuri/vault/setup/PinValidation {
+	public static final field INSTANCE Lcom/kyuri/vault/setup/PinValidation$Incomplete;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/setup/PinValidation$Trivial : com/kyuri/vault/setup/PinValidation {
+	public fun <init> (Lcom/kyuri/vault/setup/TrivialPinReason;)V
+	public final fun component1 ()Lcom/kyuri/vault/setup/TrivialPinReason;
+	public final fun copy (Lcom/kyuri/vault/setup/TrivialPinReason;)Lcom/kyuri/vault/setup/PinValidation$Trivial;
+	public static synthetic fun copy$default (Lcom/kyuri/vault/setup/PinValidation$Trivial;Lcom/kyuri/vault/setup/TrivialPinReason;ILjava/lang/Object;)Lcom/kyuri/vault/setup/PinValidation$Trivial;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getReason ()Lcom/kyuri/vault/setup/TrivialPinReason;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/setup/PinValidation$Valid : com/kyuri/vault/setup/PinValidation {
+	public static final field INSTANCE Lcom/kyuri/vault/setup/PinValidation$Valid;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/setup/TrivialPinReason : java/lang/Enum {
+	public static final field ALL_SAME Lcom/kyuri/vault/setup/TrivialPinReason;
+	public static final field COMMON Lcom/kyuri/vault/setup/TrivialPinReason;
+	public static final field REPETITION Lcom/kyuri/vault/setup/TrivialPinReason;
+	public static final field SEQUENCE Lcom/kyuri/vault/setup/TrivialPinReason;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/kyuri/vault/setup/TrivialPinReason;
+	public static fun values ()[Lcom/kyuri/vault/setup/TrivialPinReason;
+}
+
+public abstract interface class com/kyuri/vault/setup/VaultSetup {
+	public abstract fun create (Lcom/kyuri/vault/keypad/PinInput;Lcom/kyuri/vault/keypad/PinInput;ZLkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun resetUnrecoverable (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun validatePin (Lcom/kyuri/vault/keypad/PinInput;)Lcom/kyuri/vault/setup/PinValidation;
 }
 

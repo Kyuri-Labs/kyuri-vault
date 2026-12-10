@@ -8,13 +8,15 @@ import com.kyuri.vault.VaultResult
  * `0x01 ‖ IV (12) ‖ AES-256-GCM_KEK(VK, AAD = "kyuri/vk-wrap/v1") ‖ tag (16)`, 61 bytes.
  *
  * Every wrap draws a new random IV inside [AesGcm]. The caller owns and zeroes the KEK and the Vault Key,
- * including the array returned by [unwrap].
+ * including the array returned by [unwrap]. The class, [wrap] and [unwrap] are `open` only so that a unit test can
+ * observe the KEK that creation and unlock pass in and the Vault Key that unlock gets out, and check that they are
+ * zeroed.
  */
-internal class VaultKeyWrapper(
+internal open class VaultKeyWrapper(
     private val aesGcm: AesGcm = AesGcm(),
 ) {
     /** Returns the [WRAPPED_LENGTH]-byte wrapped form of [vaultKey]. */
-    fun wrap(kek: ByteArray, vaultKey: ByteArray): ByteArray {
+    open fun wrap(kek: ByteArray, vaultKey: ByteArray): ByteArray {
         require(vaultKey.size == VAULT_KEY_LENGTH) { "Vault Key must be 32 bytes" }
         val sealed = aesGcm.encrypt(kek, vaultKey, AAD)
         return byteArrayOf(VERSION) + sealed
@@ -26,7 +28,7 @@ internal class VaultKeyWrapper(
      * Returns [VaultError.IntegrityFailure] when the length is not [WRAPPED_LENGTH], the version is not `0x01`,
      * or the tag does not verify (wrong KEK or any altered byte). Nothing is decrypted in the first two cases.
      */
-    fun unwrap(kek: ByteArray, wrapped: ByteArray): VaultResult<ByteArray> {
+    open fun unwrap(kek: ByteArray, wrapped: ByteArray): VaultResult<ByteArray> {
         if (wrapped.size != WRAPPED_LENGTH || wrapped[0] != VERSION) {
             return VaultResult.Failure(VaultError.IntegrityFailure)
         }

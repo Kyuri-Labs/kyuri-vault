@@ -2,12 +2,24 @@ package com.kyuri.vault
 
 import android.content.Context
 import com.kyuri.vault.internal.concurrency.VaultInstanceHolder
+import com.kyuri.vault.keypad.PinKeypad
+import com.kyuri.vault.session.VaultSession
+import com.kyuri.vault.setup.VaultSetup
 import kotlinx.coroutines.flow.StateFlow
 
 /** Entry point of the Kyuri Vault SDK. */
 public interface KyuriVault {
     /** Current [VaultState]; always holds a value and replays it to new collectors. */
     public val state: StateFlow<VaultState>
+
+    /** Vault creation and the exit from [VaultState.Unrecoverable]. */
+    public val setup: VaultSetup
+
+    /** Source of keypad layouts and [com.kyuri.vault.keypad.PinInput] buffers. */
+    public val keypad: PinKeypad
+
+    /** Unlock, lock and the lockout countdown. */
+    public val session: VaultSession
 
     public companion object {
         /**
