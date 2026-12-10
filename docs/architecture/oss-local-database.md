@@ -32,7 +32,7 @@ Keystore AES kyuri_vault_wrap_v1 (biometrics) ───────────�
                          info = "kyuri/db/v1"                 info = "kyuri/field/v1"
 ```
 
-**Construction** (implemented in `:vault-sdk` internals by change `encryption-and-keys`; the creation and unlock flows that call it arrive in change 3):
+**Construction** (implemented in `:vault-sdk` internals by change `encryption-and-keys`; the creation and unlock flows that call it are implemented by change `create-and-unlock`):
 
 | Value | Construction |
 |---|---|
@@ -72,33 +72,70 @@ Keystore AES kyuri_vault_wrap_v1 (biometrics) ───────────�
 
 ### 2.1 Key file `vault.keys`
 
-Location: `noBackupFilesDir/vault.keys`. Versioned binary format (Protobuf or CBOR). It does not go inside the DB.
+Location: `noBackupFilesDir/vault.keys`. Hand-written big-endian binary format, `format_version` 1 (no Protobuf or CBOR: one small fixed record does not justify a serialization dependency in the security module). It does not go inside the DB.
 
-| Field | Type | Description |
+| Field | Encoding | Description |
 |---|---|---|
-| `format_version` | int | File version. Initial: `1`. |
-| `kdf_algorithm` | enum | `ARGON2ID`. |
-| `kdf_salt` | bytes(16) | Random salt. |
-| `kdf_memory_kib` | int | Argon2id memory. Initial value: 65,536 (64 MiB), calibrated when creating the vault. |
-| `kdf_iterations` | int | Iterations. Initial value: 3. |
-| `kdf_parallelism` | int | Parallelism. Initial value: 1. |
-| `vk_wrapped_by_pin` | bytes(61) | `0x01 ‖ IV(12) ‖ AES-256-GCM(KEK_pin, VK, AAD = "kyuri/vk-wrap/v1") ‖ tag(16)` (construction table in §2). |
-| `pin_hmac_alias` | string | Alias of the Keystore HMAC key (`kyuri_vault_pin_v1`). |
-| `vk_wrapped_by_biometric` | bytes? | Same, with the Keystore key. Null if biometrics are disabled. |
-| `keystore_alias` | string? | Alias of the biometric key. |
-| `failed_attempts` | int | Consecutive failed unlock attempts. Incremented and persisted **before** the PIN is verified; reset to 0 only after a successful verification. |
-| `lockout_remaining_ms` | long | Remaining lockout wait in milliseconds; `0` when there is no active wait. It is a duration, never an epoch timestamp (see "Lockout timing" below). |
-| `wipe_after_failures` | bool | If true, the vault is wiped at the 10th consecutive failure. False by default. |
-| `auto_lock` | enum | Auto-lock time: `SECONDS_30`, `MINUTES_1`, `MINUTES_5` or `MINUTES_15`. Default `MINUTES_1`. |
-| `clipboard_timeout` | enum | Clipboard clearing time: `SECONDS_15`, `SECONDS_30` or `SECONDS_60`. Default `SECONDS_30`. |
-| `attempts_mac` | bytes(32) | HMAC with a Keystore key over `failed_attempts ‖ lockout_remaining_ms ‖ wipe_after_failures ‖ auto_lock ‖ clipboard_timeout`. If it does not match, it is treated as tampering: the maximum wait is applied and `auto_lock` and `clipboard_timeout` fall back to the policy defaults. Compared in constant time (`MessageDigest.isEqual`). |
-| `created_at` | long | Vault creation. |
+| magic | 4 bytes `KYVK` | File identifier. |
+| `format_version` | u8 | File version. Initial: `1`. |
+| body length | u16 | Bytes after this 7-byte header; it must equal the file size minus 7. |
+| `kdf_algorithm` | u8 code | `1` = `ARGON2ID`. |
+| `kdf_salt` | u8 length (exactly 16) + bytes | Random salt, one per vault. |
+| `kdf_memory_kib` | i32, 1 to 1,048,576 | Argon2id memory the vault was created with. The policy value is recorded (default 65,536, 64 MiB), not calibrated to the device, and every later unlock derives with exactly the recorded value. |
+| `kdf_iterations` | i32, 1 to 64 | Iterations recorded from the policy. Default: 3. |
+| `kdf_parallelism` | i32, 1 to 16 | Parallelism recorded from the policy. Default: 1. |
+| `vk_wrapped_by_pin` | u8 length (exactly 61) + bytes | `0x01 ‖ IV(12) ‖ AES-256-GCM(KEK_pin, VK, AAD = "kyuri/vk-wrap/v1") ‖ tag(16)` (construction table in §2). |
+| `vk_wrapped_by_biometric` | u8 length (`0` = absent, otherwise 1 to 128) + bytes | Same, with the Keystore key. Absent if biometrics are disabled. |
+| `failed_attempts` | i32, 0 to 10,000 | Consecutive failed unlock attempts. Incremented and persisted **before** the PIN is verified; reset to 0 only after a successful verification. |
+| `lockout_remaining_ms` | i64, 0 to the policy's longest wait | Remaining lockout wait in milliseconds; `0` when there is no active wait. It is a duration, never an epoch timestamp (see "Lockout timing" below). |
+| `lockout_step` | u8, below the schedule length | Index into the lockout schedule of the active or next wait. |
+| `wipe_after_failures` | u8, `0` or `1` | If `1`, the vault is wiped at the 10th consecutive failure. `0` by default. |
+| `auto_lock` | u8 explicit code | `1` `SECONDS_30`, `2` `MINUTES_1`, `3` `MINUTES_5`, `4` `MINUTES_15`. Never an ordinal. Default `MINUTES_1`. |
+| `clipboard_timeout` | u8 explicit code | `1` `SECONDS_15`, `2` `SECONDS_30`, `3` `SECONDS_60`. Never an ordinal. Default `SECONDS_30`. |
+| `created_at` | i64, at least 0 | Vault creation, epoch milliseconds. Informational. |
+| `attempts_mac` | 32 bytes, no length prefix | HMAC-SHA256 under `kyuri_vault_attempts_v1`; see "Attempts MAC" below. |
+
+The fields appear in exactly this order. A file without biometrics is 156 bytes (7-byte header plus a 149-byte body); the biometric field adds up to 128. Keystore aliases are not stored: they are constants of `format_version` 1 (`kyuri_vault_pin_v1`, `kyuri_vault_attempts_v1`, and `kyuri_vault_wrap_v1` once biometrics exist; it is planned and not created by this version), so a tampered file cannot point the SDK at another key.
+
+**Parsing is strict and total.** The parser is a pure function from bytes to a record or "unreadable". It reads through a cursor that checks every read against the bytes left, never recurses, allocates nothing larger than the 255 bytes a one-byte prefix can ask for, and never throws. The file is "unreadable" when any of these holds:
+
+- the size is below 7 bytes or above 512 bytes;
+- the magic is wrong or the version is unknown;
+- the body length disagrees with the file size;
+- a code is unknown (KDF algorithm, `auto_lock`, `clipboard_timeout`) or `wipe_after_failures` is not 0 or 1;
+- a length prefix is not the exact value (salt 16, `vk_wrapped_by_pin` 61), is above its limit (biometric 128) or runs past the end of the file;
+- a numeric field is out of range: a KDF parameter outside the sanity caps above, `failed_attempts` negative or above 10,000, `lockout_remaining_ms` negative or above the policy's longest wait, `lockout_step` outside the schedule, `created_at` negative;
+- bytes are left after `attempts_mac`.
+
+The KDF caps are sanity bounds, because the MAC does not cover the KDF parameters: they keep a tampered file from asking for gigabytes of memory. A KDF parameter changed within the caps makes the derivation produce a different KEK, so the unwrap fails like a wrong PIN and the attempt stays counted.
+
+**Maximum size and bounded read.** The file is at most 512 bytes, far above the 156 of version 1. The reader checks the file length first and then reads at most 513 bytes into memory, so a huge file is rejected without being loaded whole (it counts as "unreadable").
+
+**Attempts MAC.** `attempts_mac` is HMAC-SHA256 under the Keystore key `kyuri_vault_attempts_v1` over this 49-byte input, every integer big-endian and every field fixed-width so the encoding is injective:
+
+| Bytes | Content |
+|---|---|
+| 17 | domain string `"kyuri/attempts/v1"` (ASCII) |
+| 16 | `kdf_salt` |
+| 4 | `failed_attempts` (i32) |
+| 8 | `lockout_remaining_ms` (i64) |
+| 1 | `lockout_step` (u8) |
+| 1 | `wipe_after_failures` (u8) |
+| 1 | `auto_lock` (u8 code) |
+| 1 | `clipboard_timeout` (u8 code) |
+
+- The salt is unique per vault, so it binds the MAC to this vault: the attempts block of an older file or of another vault, with its valid MAC, does not verify here (no replay across vaults).
+- The domain string separates this MAC from any other use of the same key and versions the encoding.
+- Not covered: `attempts_mac` itself, the KDF parameters, the wrapped keys, `created_at` and the biometric field. Changing a wrapped key or a KDF parameter cannot open the vault, only break it, and none of them can relax a wait or a timeout.
+- Nothing in the input is secret. The MAC is compared in constant time (`MessageDigest.isEqual`); a mismatch with a working key is a normal result (maximum wait, see below), and only a Keystore failure is an error, so an unusable key is never mistaken for a tampered file. The computed MAC arrays are zeroed after the comparison.
+
+**`kyuri_vault_attempts_v1`.** Keystore HMAC-SHA256 key, purpose `SIGN` only, non-exportable, created in StrongBox when the device has it and in the TEE otherwise. It needs no user authentication and, unlike `kyuri_vault_pin_v1`, it is **not** created with `setUnlockedDeviceRequired`: the 30-second checkpoint of a running wait and the `ON_STOP` checkpoint are written while the screen may be off, and a key that refuses use while the device is locked would make those writes fail, and a failed checkpoint must not shorten or lose a wait. The key protects integrity, not confidentiality, and using it reveals nothing about the PIN. The risk of a hooked process using it while the device is locked is forging a counter reset, which gains nothing without also passing `kyuri_vault_pin_v1`, which does require an unlocked device. It is a different key from the PIN key, so neither can stand in for the other. A missing key at load is `Unrecoverable(ATTEMPTS_MAC_UNVERIFIABLE)`.
 
 The attempt counter lives here because it is checked **before** the DB can be opened. `auto_lock` and `clipboard_timeout` live here, under the same MAC, so that editing the file cannot relax them. They are loaded while the state is `Initializing`, so `preferences` already holds the stored values when the vault leaves that state. `biometricEnabled` is not stored: it is derived from `vk_wrapped_by_biometric`. No secret (PIN, VK, KEK, DB key) is ever stored in clear in this file.
 
-**Atomic write and recovery copy.** Every write of `vault.keys` goes through the platform `android.util.AtomicFile` (write a new file, `fsync`, rename), with no new dependency. Before each write, the current committed file is copied to `noBackupFilesDir/vault.keys.prev`, also atomically. An interrupted write therefore leaves either the previous content or the new complete content, never a mix. AtomicFile's own legacy backup is not relied on: since API 30 it no longer keeps a backup after a successful commit, so a file corrupted later (not during a write) would otherwise have no fallback.
+**Atomic write and recovery copy.** Every write of `vault.keys` goes through the platform `android.util.AtomicFile` (write a new file, `fsync`, rename), with no new dependency. Before each write, the current committed file is copied to `noBackupFilesDir/vault.keys.prev`, also atomically, but only if it parses: a corrupt current file never replaces a good copy. If the committed file cannot be read at all, the write is refused so the new content never lands without a recovery copy. An interrupted write therefore leaves either the previous content or the new complete content, never a mix. AtomicFile's own legacy backup is not relied on: since API 30 it no longer keeps a backup after a successful commit, so a file corrupted later (not during a write) would otherwise have no fallback.
 
-- **Read.** If the current file cannot be parsed, or its `format_version` is unsupported, the SDK tries `vault.keys.prev`. The vault is `Unrecoverable(KEYS_FILE_CORRUPTED)` only when both are unreadable.
+- **Read.** If the current file is missing or "unreadable" (including an unsupported `format_version` or a size above 512 bytes), the SDK tries `vault.keys.prev`. The vault is `Unrecoverable(KEYS_FILE_CORRUPTED)` only when both are unreadable. An I/O error is not "unreadable": it never falls back to `.prev` (that could silently roll the counter back) and is treated as transient. On API 30 `AtomicFile` renames the committed file to `<name>.bak` while writing; reading and deleting go through `AtomicFile`, so a process that died mid-write still reads the committed content.
 - **Rollback window.** Falling back to `vault.keys.prev` loses at most the last write (the counter is persisted before verification, so the previous copy is at most one attempt behind). This is accepted.
 - **MAC mismatch is not a read failure.** A file that parses but whose `attempts_mac` does not match, with a working MAC key, does not fall back to the recovery copy: the maximum wait applies (otherwise corrupting the file would be a way to reset the counter). The vault stays `Locked`.
 - **Creation order.** `vault.keys` is written last, so a creation cancelled before that point leaves nothing behind (the Keystore keys are deleted).

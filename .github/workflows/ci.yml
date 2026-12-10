@@ -46,7 +46,7 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - name: Lint, detekt (type resolution) and dependency guard
-        run: ./gradlew lint detektMain detektTest checkForbiddenDependencies checkR8TestRules
+        run: ./gradlew lint detektMain detektTest checkForbiddenDependencies checkR8TestRules checkNoQaPublication
       - name: No INTERNET permission
         run: ./gradlew checkNoInternetPermission
   api-check:
@@ -127,6 +127,10 @@ jobs:
       #   4. "Fail if tests failed" fails the job in the remaining cases: attempt 1 failed after
       #      the marker existed (test failure, no retry) or attempt 2 failed (emulator failed twice
       #      or tests failed on the retry).
+      #   Each script runs two Gradle invocations on the same emulator: connectedDebugAndroidTest (the
+      #   regular suite, with debug coverage for the gate below) and the minified smoke test,
+      #   :app:connectedQaAndroidTest -Pkyuri.minifiedTests=true (design D14). Both finalize with the
+      #   connected-results check, so a crashed run or zero executed tests fails the step.
       #   Cases: boot ok + tests pass -> green. Boot fails, retry ok -> green. Boot fails twice ->
       #   red. Test fails -> red, no retry.
       - name: Instrumented tests (attempt 1)
@@ -144,6 +148,7 @@ jobs:
           script: |
             touch "$RUNNER_TEMP/tests-started"
             ./gradlew connectedDebugAndroidTest || { adb logcat -d > "$RUNNER_TEMP/logcat.txt"; exit 1; }
+            ./gradlew :app:connectedQaAndroidTest -Pkyuri.minifiedTests=true || { adb logcat -d > "$RUNNER_TEMP/logcat.txt"; exit 1; }
       - name: Check whether tests started
         id: marker
         if: steps.attempt1.outcome == 'failure'
@@ -169,6 +174,7 @@ jobs:
           script: |
             touch "$RUNNER_TEMP/tests-started"
             ./gradlew connectedDebugAndroidTest || { adb logcat -d > "$RUNNER_TEMP/logcat.txt"; exit 1; }
+            ./gradlew :app:connectedQaAndroidTest -Pkyuri.minifiedTests=true || { adb logcat -d > "$RUNNER_TEMP/logcat.txt"; exit 1; }
       # When an attempt fails, keep the per-test results of every module and the device logcat, so
       # the failing test and its stack trace can be read without re-running (the Gradle log only
       # names the module).

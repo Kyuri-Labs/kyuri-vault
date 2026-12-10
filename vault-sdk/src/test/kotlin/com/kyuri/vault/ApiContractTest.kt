@@ -28,6 +28,8 @@ class ApiContractTest {
         val text = dump.readText()
         assertTrue("com/kyuri/vault/KyuriVault" in text)
         assertTrue("com/kyuri/vault/secrets/SecretValue" in text)
+        listOf("setup/VaultSetup", "keypad/PinKeypad", "keypad/PinInput", "session/VaultSession")
+            .forEach { assertTrue("com/kyuri/vault/$it" in text, "$it missing from the dump") }
     }
 
     @Test

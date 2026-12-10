@@ -6,13 +6,14 @@ import org.gradle.api.JavaVersion
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.kotlin.dsl.configure
+import org.gradle.kotlin.dsl.dependencies
 import org.gradle.kotlin.dsl.getByType
 import org.gradle.kotlin.dsl.register
 import org.jetbrains.kotlin.gradle.dsl.KotlinAndroidProjectExtension
 
 /**
  * Convention for the Android application module: AGP application with the Kotlin Android plugin,
- * Compose, the shared SDK levels and the boundary guards `checkForbiddenDependencies` and
+ * Compose, JUnit 5 for JVM tests, the shared SDK levels and the boundary guards `checkForbiddenDependencies` and
  * `checkNoInternetPermission`, both wired into `check`.
  */
 class AndroidApplicationConventionPlugin : Plugin<Project> {
@@ -21,6 +22,7 @@ class AndroidApplicationConventionPlugin : Plugin<Project> {
             pluginManager.apply("com.android.application")
             pluginManager.apply("org.jetbrains.kotlin.android")
             pluginManager.apply("org.jetbrains.kotlin.plugin.compose")
+            pluginManager.apply("de.mannodermaus.android-junit5")
 
             extensions.configure<ApplicationExtension> {
                 compileSdk = COMPILE_SDK
@@ -47,9 +49,31 @@ class AndroidApplicationConventionPlugin : Plugin<Project> {
                 jvmToolchain(JVM_TOOLCHAIN)
             }
 
+            dependencies {
+                add("testImplementation", platform(libs.findLibrary("junit-bom").get()))
+                add("testImplementation", libs.findLibrary("junit-jupiter").get())
+                add("testRuntimeOnly", libs.findLibrary("junit-platform-launcher").get())
+                add("testImplementation", libs.findLibrary("kotlinx-coroutines-test").get())
+            }
+
             registerForbiddenDependenciesCheck()
             registerNoInternetPermissionChecks()
+            registerNoQaPublicationCheck()
+            registerConnectedTestResultsChecks()
         }
+    }
+
+    private fun Project.registerNoQaPublicationCheck() {
+        val task = tasks.register<CheckNoQaPublicationTask>("checkNoQaPublication") {
+            group = "verification"
+            description = "Fails if a CI workflow publishes, bundles, uploads or assembles the qa build type."
+            workflowFiles.from(
+                rootProject.fileTree(rootProject.layout.projectDirectory.dir(".github/workflows")) {
+                    include("*.yml", "*.yaml")
+                },
+            )
+        }
+        tasks.named("check") { dependsOn(task) }
     }
 
     private fun Project.registerForbiddenDependenciesCheck() {

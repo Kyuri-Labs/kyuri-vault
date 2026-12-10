@@ -61,6 +61,7 @@ class AndroidLibraryConventionPlugin : Plugin<Project> {
             }
 
             registerTestOnlyDependenciesCheck()
+            registerConnectedTestResultsChecks()
         }
     }
 

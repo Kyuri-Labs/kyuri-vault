@@ -1,5 +1,82 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Kyuri Vault</string>
-    <string name="vault_not_created">Bóveda no creada</string>
+    <string name="splash_loading">Cargando</string>
+    <string name="create_enter_pin_title">Ingresa PIN</string>
+    <string name="create_confirm_pin_title">Confirma PIN</string>
+    <string name="create_warning_title">Tu PIN no se puede recuperar</string>
+    <string name="create_enter_pin_subtitle">Por favor ingresa tu pin</string>
+    <string name="create_confirm_pin_subtitle">Por favor vuelve a ingresar tu pin</string>
+    <string name="pin_error_trivial">PIN muy fácil de adivinar</string>
+    <string name="pin_error_mismatch">El pin no coincide</string>
+    <string name="create_error_device_locked">Desbloquea el dispositivo e inténtalo de nuevo.</string>
+    <string name="create_error_memory">No hay memoria suficiente para crear la bóveda.</string>
+    <string name="create_error_failed">No se pudo crear la bóveda. Inténtalo de nuevo.</string>
+    <string name="pin_fixed_keypad_banner">Modo accesibilidad (TalkBack): teclado en orden fijo</string>
+    <string name="create_warning_body">Kyuri Vault guarda todo solo en este dispositivo y no tiene cuenta ni nube.</string>
+    <string name="create_warning_point_1">No existe la opción «Olvidé mi PIN».</string>
+    <string name="create_warning_point_2">Si lo pierdes, perderás el acceso a tus datos.</string>
+    <string name="create_warning_point_3">Anótalo en un lugar seguro, fuera de la app.</string>
+    <string name="create_warning_acknowledge">Entiendo que no puedo recuperarlo</string>
+    <string name="create_warning_button">Crear mi PIN</string>
+    <string name="create_warning_creating">Creando…</string>
+    <string name="unlock_title">Ingresa PIN</string>
+    <string name="unlock_subtitle">Por favor ingresa tu pin</string>
+    <string name="unlock_wait_ended">Ya puedes intentarlo de nuevo</string>
+    <string name="unlock_error_wrong_pin">PIN incorrecto</string>
+    <string name="unlock_error_device_locked">Desbloquea el dispositivo e inténtalo de nuevo.</string>
+    <string name="unlock_error_memory">No hay memoria suficiente para verificar el PIN.</string>
+    <string name="unlock_error_failed">No se pudo verificar el PIN. Inténtalo de nuevo.</string>
+    <plurals name="unlock_error_wrong_pin_attempts">
+        <item quantity="one">PIN incorrecto. Te queda %d intento</item>
+        <item quantity="many">PIN incorrecto. Te quedan %d intentos</item>
+        <item quantity="other">PIN incorrecto. Te quedan %d intentos</item>
+    </plurals>
+    <string name="lockout_title">Demasiados intentos</string>
+    <string name="lockout_retry_label">Intenta de nuevo en</string>
+    <string name="lockout_retry_in_less_than_minute">Intenta de nuevo en menos de un minuto</string>
+    <plurals name="lockout_retry_in_minutes">
+        <item quantity="one">Intenta de nuevo en %d minuto</item>
+        <item quantity="many">Intenta de nuevo en %d minutos</item>
+        <item quantity="other">Intenta de nuevo en %d minutos</item>
+    </plurals>
+    <plurals name="lockout_failed_attempts">
+        <item quantity="one">Intento fallido: %d. Cada intento fallido aumenta la espera.</item>
+        <item quantity="many">Intentos fallidos: %d. Cada intento fallido aumenta la espera.</item>
+        <item quantity="other">Intentos fallidos: %d. Cada intento fallido aumenta la espera.</item>
+    </plurals>
+    <plurals name="lockout_remaining_minutes">
+        <item quantity="one">%d minuto</item>
+        <item quantity="many">%d minutos</item>
+        <item quantity="other">%d minutos</item>
+    </plurals>
+    <plurals name="lockout_remaining_seconds">
+        <item quantity="one">%d segundo</item>
+        <item quantity="many">%d segundos</item>
+        <item quantity="other">%d segundos</item>
+    </plurals>
+    <string name="lockout_remaining_both">%1$s y %2$s</string>
+    <string name="unrecoverable_title">Bóveda irrecuperable</string>
+    <string name="unrecoverable_erase_title">Borrar y empezar de nuevo</string>
+    <string name="restore_pending_title">Restaurar copia de seguridad</string>
+    <string name="unrecoverable_body">La bóveda de este dispositivo ya no se puede abrir. Puedes borrarla y empezar de nuevo, o restaurar una copia de seguridad.</string>
+    <string name="unrecoverable_erase_action">Borrar y empezar de nuevo</string>
+    <string name="unrecoverable_restore_action">Restaurar copia de seguridad</string>
+    <string name="unrecoverable_erase_warning">Se destruirán para siempre todos los datos de este dispositivo. No podrás recuperarlos.</string>
+    <string name="unrecoverable_erase_instruction">Escribe BORRAR para confirmar.</string>
+    <string name="unrecoverable_erase_field_label">Confirmación</string>
+    <string name="unrecoverable_erase_button">Borrar para siempre</string>
+    <string name="unrecoverable_erasing">Borrando…</string>
+    <string name="unrecoverable_erase_error">No se pudo borrar. Inténtalo de nuevo.</string>
+    <string name="unrecoverable_back">Volver</string>
+    <string name="restore_pending_body">Esta función aún no está disponible. No se ha borrado nada.</string>
+    <string name="vault_empty_title">Tu bóveda está vacía</string>
+    <string name="vault_lock_button">Bloquear</string>
+    <string name="pin_delete_description">Borrar dígito</string>
+    <string name="pin_confirm_description">Confirmar</string>
+    <plurals name="pin_dots_description">
+        <item quantity="one">%1$d de %2$d dígitos ingresados</item>
+        <item quantity="many">%1$d de %2$d dígitos ingresados</item>
+        <item quantity="other">%1$d de %2$d dígitos ingresados</item>
+    </plurals>
 </resources>

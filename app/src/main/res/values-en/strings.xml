@@ -1,5 +1,76 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Kyuri Vault</string>
-    <string name="vault_not_created">Vault not created</string>
+    <string name="splash_loading">Loading</string>
+    <string name="create_enter_pin_title">Enter PIN</string>
+    <string name="create_confirm_pin_title">Confirm PIN</string>
+    <string name="create_warning_title">Your PIN cannot be recovered</string>
+    <string name="create_enter_pin_subtitle">Please enter your PIN</string>
+    <string name="create_confirm_pin_subtitle">Please enter your PIN again</string>
+    <string name="pin_error_trivial">PIN too easy to guess</string>
+    <string name="pin_error_mismatch">PIN doesn\'t match</string>
+    <string name="create_error_device_locked">Unlock the device and try again.</string>
+    <string name="create_error_memory">Not enough memory to create the vault.</string>
+    <string name="create_error_failed">The vault could not be created. Try again.</string>
+    <string name="pin_fixed_keypad_banner">Accessibility mode (TalkBack): fixed keypad order</string>
+    <string name="create_warning_body">Kyuri Vault keeps everything only on this device and has no account or cloud.</string>
+    <string name="create_warning_point_1">There is no “Forgot my PIN” option.</string>
+    <string name="create_warning_point_2">If you lose it, you will lose access to your data.</string>
+    <string name="create_warning_point_3">Write it down somewhere safe, outside the app.</string>
+    <string name="create_warning_acknowledge">I understand I cannot recover it</string>
+    <string name="create_warning_button">Create my PIN</string>
+    <string name="create_warning_creating">Creating…</string>
+    <string name="unlock_title">Enter PIN</string>
+    <string name="unlock_subtitle">Please enter your PIN</string>
+    <string name="unlock_wait_ended">You can try again now</string>
+    <string name="unlock_error_wrong_pin">Wrong PIN</string>
+    <string name="unlock_error_device_locked">Unlock the device and try again.</string>
+    <string name="unlock_error_memory">Not enough memory to check the PIN.</string>
+    <string name="unlock_error_failed">The PIN could not be checked. Try again.</string>
+    <plurals name="unlock_error_wrong_pin_attempts">
+        <item quantity="one">Wrong PIN. %d attempt left</item>
+        <item quantity="other">Wrong PIN. %d attempts left</item>
+    </plurals>
+    <string name="lockout_title">Too many attempts</string>
+    <string name="lockout_retry_label">Try again in</string>
+    <string name="lockout_retry_in_less_than_minute">Try again in less than a minute</string>
+    <plurals name="lockout_retry_in_minutes">
+        <item quantity="one">Try again in %d minute</item>
+        <item quantity="other">Try again in %d minutes</item>
+    </plurals>
+    <plurals name="lockout_failed_attempts">
+        <item quantity="one">Failed attempt: %d. Each failed attempt increases the wait.</item>
+        <item quantity="other">Failed attempts: %d. Each failed attempt increases the wait.</item>
+    </plurals>
+    <plurals name="lockout_remaining_minutes">
+        <item quantity="one">%d minute</item>
+        <item quantity="other">%d minutes</item>
+    </plurals>
+    <plurals name="lockout_remaining_seconds">
+        <item quantity="one">%d second</item>
+        <item quantity="other">%d seconds</item>
+    </plurals>
+    <string name="lockout_remaining_both">%1$s and %2$s</string>
+    <string name="unrecoverable_title">Vault unrecoverable</string>
+    <string name="unrecoverable_erase_title">Erase and start over</string>
+    <string name="restore_pending_title">Restore backup</string>
+    <string name="unrecoverable_body">The vault on this device can no longer be opened. You can erase it and start over, or restore a backup.</string>
+    <string name="unrecoverable_erase_action">Erase and start over</string>
+    <string name="unrecoverable_restore_action">Restore backup</string>
+    <string name="unrecoverable_erase_warning">All the data on this device will be destroyed for good. You will not be able to recover it.</string>
+    <string name="unrecoverable_erase_instruction">Type BORRAR to confirm.</string>
+    <string name="unrecoverable_erase_field_label">Confirmation</string>
+    <string name="unrecoverable_erase_button">Erase for good</string>
+    <string name="unrecoverable_erasing">Erasing…</string>
+    <string name="unrecoverable_erase_error">Could not erase. Try again.</string>
+    <string name="unrecoverable_back">Back</string>
+    <string name="restore_pending_body">This feature is not available yet. Nothing was erased.</string>
+    <string name="vault_empty_title">Your vault is empty</string>
+    <string name="vault_lock_button">Lock</string>
+    <string name="pin_delete_description">Delete digit</string>
+    <string name="pin_confirm_description">Confirm</string>
+    <plurals name="pin_dots_description">
+        <item quantity="one">%1$d of %2$d digits entered</item>
+        <item quantity="other">%1$d of %2$d digits entered</item>
+    </plurals>
 </resources>

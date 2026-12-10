@@ -1,9 +1,7 @@
 package com.kyuri.vault.internal.keystore
 
-import android.app.KeyguardManager
 import android.content.Context
 import android.os.Build
-import android.os.ParcelFileDescriptor
 import android.security.keystore.KeyInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -18,7 +16,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
-import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -34,7 +31,7 @@ class DeviceSecretKeyInstrumentedTest {
     private val dispatchers = VaultDispatchers.Platform
     private val deviceKey = DeviceSecretKey(dispatchers)
     private val salt = ByteArray(16) { (it + 1).toByte() }
-    private var lockPinSet = false
+    private val lockedDevice = LockedDevice()
 
     @Before
     fun setUp() {
@@ -43,11 +40,11 @@ class DeviceSecretKeyInstrumentedTest {
 
     @After
     fun tearDown() {
-        if (lockPinSet) restoreUnlockedDevice()
+        lockedDevice.restore()
         runBlocking { deviceKey.delete() }
     }
 
-    private fun secret(result: VaultResult<ByteArray>): ByteArray = (result as VaultResult.Success).value
+    private fun secret(outcome: KeystoreOutcome<ByteArray>): ByteArray = (outcome as KeystoreOutcome.Success).value
 
     private fun storedKey(): SecretKey? =
         KeyStore.getInstance(DeviceSecretKey.KEYSTORE).apply { load(null) }
@@ -130,15 +127,15 @@ class DeviceSecretKeyInstrumentedTest {
 
     @Test
     fun aMissingKeyGivesKeyInvalidated() {
-        assertEquals(VaultResult.Failure(VaultError.KeyInvalidated), runBlocking { deviceKey.compute(salt) })
+        assertEquals(KeystoreOutcome.Failure(VaultError.KeyInvalidated), runBlocking { deviceKey.compute(salt) })
     }
 
     @Test
     fun aDeletedKeyGivesKeyInvalidatedAndNoSecret() {
         runBlocking { deviceKey.create() }
-        assertTrue(runBlocking { deviceKey.compute(salt) } is VaultResult.Success)
+        assertTrue(runBlocking { deviceKey.compute(salt) } is KeystoreOutcome.Success)
         assertEquals(VaultResult.Success(Unit), runBlocking { deviceKey.delete() })
-        assertEquals(VaultResult.Failure(VaultError.KeyInvalidated), runBlocking { deviceKey.compute(salt) })
+        assertEquals(KeystoreOutcome.Failure(VaultError.KeyInvalidated), runBlocking { deviceKey.compute(salt) })
     }
 
     @Test
@@ -156,46 +153,17 @@ class DeviceSecretKeyInstrumentedTest {
 
     // --- Device locked (design D12) ---
 
-    private fun shell(command: String): String =
-        instrumentation.uiAutomation.executeShellCommand(command).use { descriptor ->
-            ParcelFileDescriptor.AutoCloseInputStream(descriptor).readBytes().decodeToString()
-        }
-
-    private fun awaitDeviceLocked(expected: Boolean, timeoutMs: Long = 15_000): Boolean {
-        val keyguard = context.getSystemService(KeyguardManager::class.java)
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            if (keyguard.isDeviceLocked == expected) return true
-            Thread.sleep(250)
-        }
-        return keyguard.isDeviceLocked == expected
-    }
-
-    private fun restoreUnlockedDevice() {
-        shell("input keyevent KEYCODE_WAKEUP")
-        shell("wm dismiss-keyguard")
-        shell("input text 1111")
-        shell("input keyevent KEYCODE_ENTER")
-        awaitDeviceLocked(expected = false)
-        shell("locksettings clear --old 1111")
-        lockPinSet = false
-    }
-
     @Test
-    fun aLockedDeviceGivesLockedAndNoSecret() {
+    fun aLockedDeviceGivesDeviceLockedAndNoSecret() {
         runBlocking { deviceKey.create() }
         val unlockedSecret = secret(runBlocking { deviceKey.compute(salt) })
-        val output = shell("locksettings set-pin 1111")
-        lockPinSet = !output.contains("Error", ignoreCase = true) && !output.contains("Exception", ignoreCase = true)
-        assumeTrue("the emulator refused to set a lock PIN: $output", lockPinSet)
-        shell("input keyevent KEYCODE_SLEEP")
-        val locked = awaitDeviceLocked(expected = true)
-        assumeTrue("the device could not be locked from the test", locked)
+        lockedDevice.lock()
 
         val result = runBlocking { deviceKey.compute(salt) }
-        assertEquals(VaultResult.Failure(VaultError.Locked), result)
+        assertEquals(KeystoreOutcome.DeviceLocked, result)
+        assertEquals(VaultResult.Failure(VaultError.Locked), result.toVaultResult())
 
-        restoreUnlockedDevice()
+        lockedDevice.restore()
         assertArrayEquals(unlockedSecret, secret(runBlocking { deviceKey.compute(salt) }))
     }
 }

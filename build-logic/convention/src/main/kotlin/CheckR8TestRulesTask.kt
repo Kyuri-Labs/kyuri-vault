@@ -4,6 +4,7 @@ import org.gradle.api.file.RegularFileProperty
 import org.gradle.api.provider.ListProperty
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFile
+import org.gradle.api.tasks.Optional
 import org.gradle.api.tasks.PathSensitive
 import org.gradle.api.tasks.PathSensitivity
 import org.gradle.api.tasks.TaskAction
@@ -28,9 +29,22 @@ abstract class CheckR8TestRulesTask : DefaultTask() {
     @get:Input
     abstract val allowedPackages: ListProperty<String>
 
+    /**
+     * Strict mode, for the `qa`-only rules file (design D14): when not empty, every rule must be exactly
+     * `-keep class <entry> { *; }` with an entry of this list (for example `androidx.tracing.**`), and each entry
+     * must appear exactly once; nothing else is accepted, so no other package and no broader wildcard.
+     */
+    @get:Input
+    @get:Optional
+    abstract val exactKeepPatterns: ListProperty<String>
+
     @TaskAction
     fun check() {
-        val violations = findViolations(rulesFile.get().asFile.readText(), allowedPackages.get())
+        val violations = findViolations(
+            rulesFile.get().asFile.readText(),
+            allowedPackages.get(),
+            exactKeepPatterns.getOrElse(emptyList()),
+        )
         if (violations.isNotEmpty()) {
             throw GradleException(
                 "${rulesFile.get().asFile.name} must keep only test classes and frameworks " +
@@ -46,8 +60,41 @@ abstract class CheckR8TestRulesTask : DefaultTask() {
         private val KEEP_WITHOUT_CLASS_PATTERN =
             setOf("-keepattributes", "-keeppackagenames", "-keepdirectories", "-keepparameternames")
 
-        fun findViolations(content: String, allowedPackages: List<String>): List<String> =
-            splitRules(content).mapNotNull { rule -> violationOf(rule, allowedPackages) }
+        private val EXACT_RULE = Regex("""^-keep\s+class\s+(\S+)\s*\{\s*\*;\s*\}$""")
+
+        fun findViolations(
+            content: String,
+            allowedPackages: List<String>,
+            exactKeepPatterns: List<String> = emptyList(),
+        ): List<String> {
+            val rules = splitRules(content)
+            val perRule = rules.mapNotNull { rule ->
+                if (exactKeepPatterns.isEmpty()) {
+                    violationOf(rule, allowedPackages)
+                } else {
+                    violationOf(rule, allowedPackages)
+                        ?: exactViolation(rule, exactKeepPatterns)
+                }
+            }
+            return perRule + countViolations(rules, exactKeepPatterns)
+        }
+
+        /** Strict mode: each listed pattern must appear exactly once, so the file holds exactly the listed rules. */
+        private fun countViolations(rules: List<String>, exact: List<String>): List<String> {
+            val found = rules.mapNotNull { EXACT_RULE.matchEntire(it)?.groupValues?.get(1) }
+            return exact.mapNotNull { pattern ->
+                when (val count = found.count { it == pattern }) {
+                    1 -> null
+                    0 -> "missing the listed rule '-keep class $pattern { *; }'"
+                    else -> "the rule for '$pattern' appears $count times"
+                }
+            }
+        }
+
+        private fun exactViolation(rule: String, exact: List<String>): String? {
+            val pattern = EXACT_RULE.matchEntire(rule)?.groupValues?.get(1)
+            return if (pattern in exact) null else "not an exact '-keep class <listed> { *; }' rule: $rule"
+        }
 
         /** Comments removed; one entry per rule (a rule starts at a `-` outside braces). */
         private fun splitRules(content: String): List<String> {

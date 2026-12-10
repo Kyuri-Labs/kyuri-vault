@@ -53,8 +53,9 @@ Package rules:
 | Field encryption | `javax.crypto` + Android Keystore | Platform | AES-256-GCM, HKDF implemented on top of the provider's HMAC-SHA256. No third-party crypto libraries. |
 | Biometrics | `androidx.biometric:biometric` | 1.1.0 (stable) | 1.4.0-alpha is avoided because it is alpha. `BiometricPrompt` with `CryptoObject`. |
 | Concurrency | `kotlinx-coroutines` | 1.11.0 | `core` and `android`. |
+| Process lifecycle | `androidx.lifecycle:lifecycle-process` | 2.11.1 (latest stable on Google Maven, verified 2026-12-09) | `ProcessLifecycleOwner` for the background check and the lockout checkpoint on `ON_STOP` (change `create-and-unlock`). `implementation` of `:vault-sdk` only; same `lifecycle` version ref as the app. |
 | Network with pinning | OkHttp (`com.squareup.okhttp3`) | 5.4.0 | Only for the internal `PinnedHttpClientFactory`, exercised by SDK tests; the SDK makes no network calls by itself. |
-| Serialization | `kotlinx-serialization` | Compatible with Kotlin 2.4.21 | Format of the exported backup and of `vault.keys`. |
+| Serialization | `kotlinx-serialization` | Compatible with Kotlin 2.4.21 (`kotlinx-serialization-core` 1.13.0 is the latest stable on Maven Central, verified 2026-12-09; declared in the catalog for `:app` navigation keys, the SDK adopts it with the backup) | Format of the exported backup. `vault.keys` does not use it: it is a hand-written binary layout (`oss-local-database.md` §2.1), so the security module gets no serialization dependency for one small fixed record. |
 
 SDK tests:
 
@@ -74,12 +75,13 @@ SDK tests:
 | Function | Library | Version | Decision |
 |---|---|---|---|
 | UI | Jetpack Compose (BOM) | 2026.09.00 (Compose 1.12.1) | With Material 3. Last BOM compatible with compileSdk 37.0: Compose 1.13 (BOM 2026.11.00 and later) requires compileSdk 37.1. Moving to 37.1 is a separate decision. |
-| Navigation | Navigation Compose | Latest stable | Screens from Figma. |
+| Navigation | Navigation 3 (`androidx.navigation3:navigation3-runtime`, `navigation3-ui`) | 1.2.2 (latest stable on Google Maven; 1.3.0 is alpha; verified 2026-12-09) | Screens from Figma. Back stack driven by `VaultState` (change `create-and-unlock`). Plus `androidx.lifecycle:lifecycle-viewmodel-navigation3` 2.11.1 (lifecycle ref). Serializable keys use the kotlinx-serialization Gradle plugin (version = Kotlin, 2.4.21) and `kotlinx-serialization-core` 1.13.0 (verified 2026-12-09). |
 | Dependency injection | Hilt (`com.google.dagger:hilt-android`) | 2.61 | Chosen over manual injection because it is the standard expected in a portfolio. 2.61 (stable, 2026-12-02) instead of 2.59.2: 2.59.2 bundles kotlin-metadata-jvm 2.2.20, which cannot read Kotlin 2.4 metadata; 2.61 bundles 2.3.21 and builds with Kotlin 2.4.21 and AGP 9.5.1 (verified by build). The Hilt plugin requires AGP 9.0+. |
-| Hilt + Compose | `androidx.hilt:hilt-navigation-compose` | 1.4.0 | |
+| Hilt + Compose | `androidx.hilt:hilt-lifecycle-viewmodel-compose` | 1.4.0 (latest stable, verified 2026-12-09) | `hiltViewModel()` for Navigation 3 destinations; replaces `hilt-navigation-compose`, which is not used with Navigation 3. |
 | Lifecycle | `androidx.lifecycle` (viewmodel-compose, runtime-compose) | 2.11.1 | Plus `activity-compose` 1.13.0. |
 | Annotation processor | KSP for Hilt | See section 2 | No KAPT. |
-| UI tests | Compose UI test + Hilt testing | Latest stable | |
+| UI tests | Compose UI test (`ui-test-junit4` as `androidTestImplementation`, `ui-test-manifest` as `debugImplementation`, both from the BOM) + Hilt testing | BOM 2026.09.00 | Compose UI tests of every screen, on the unminified `debug` build, with fake state and lambdas. They are not used for the minified smoke test: compose-ui-test shares `kotlinx.coroutines` and the Compose runtime with the app, which R8 shrinks to what the app uses, so the test APK crashed with `NoClassDefFoundError: kotlinx.coroutines.JobKt` (section 5). |
+| Minified smoke test driver | `androidx.test.uiautomator:uiautomator` | 2.3.0 (checked on Google Maven, 2026-12-10) | `androidTestImplementation` of `:app`. Its POM depends only on `androidx.annotation`, `androidx.tracing` and `junit`, so the test APK packages it whole and shares no runtime with the app beyond the two `qa` keep exceptions (section 5). 2.4.x was rejected: it depends on `androidx.test:core` 1.7.0, which pulls `kotlinx-coroutines-core-jvm` and brings back the problem above. The smoke test therefore uses no `ActivityScenario` and no `androidx.test:core` API; it starts the app through its launcher intent. |
 
 App rules:
 
@@ -97,7 +99,7 @@ App rules:
 | ABI validation (built into the Kotlin Gradle plugin) | KGP 2.4.21 | `abiValidation()` in `:vault-sdk`. Tasks `checkKotlinAbi` (part of `check`) and `updateKotlinAbi`. Versioned dump `vault-sdk/api/vault-sdk.api` (JVM signature format); CI fails if the public API changes without updating it. Requires built-in Kotlin to be opted out (decision D7). |
 | `explicitApi()` | Strict | In `:vault-sdk`. |
 | JaCoCo | Gradle's default tool version (not pinned) | Coverage gate of `:vault-sdk` (RNF-15). `enableUnitTestCoverage` and `enableAndroidTestCoverage` on the debug build type; the `kyuri.coverage` convention registers `vaultSdkCoverageReport`, which merges the unit `.exec` and connected `.ec` data, and `vaultSdkCoverageVerification`, a `LINE` `COVEREDRATIO` minimum of 0.80 whose only exclusions are generated classes (`R`, `BuildConfig`, `*$WhenMappings`). The task runs no tests and fails if the instrumented data is missing, so it never passes on unit coverage alone. Measured when the gate was added: 96.07 % on API 30. Kover was rejected because it does not merge Android instrumented coverage, and the code that needs the Keystore, argon2kt or SQLCipher can only be covered on a device. |
-| R8 | Included in AGP | `:app` release is minified and shrunk (`isMinifyEnabled`, `isShrinkResources`), unsigned until change 5. `:vault-sdk` ships `consumer-rules.pro` (argon2kt and SQLCipher JNI keeps, deliberately duplicating the libraries' own rules, and `-assumenosideeffects` for `android.util.Log`); `:app` has no SDK rules. `:vault-sdk-r8test` proves the consumer rules (section 7). |
+| R8 | Included in AGP | `:app` release is minified and shrunk (`isMinifyEnabled`, `isShrinkResources`), unsigned until change 5. `:vault-sdk` ships `consumer-rules.pro` (argon2kt and SQLCipher JNI keeps, deliberately duplicating the libraries' own rules, and `-assumenosideeffects` for `android.util.Log`); `:app` has no SDK rules. `:vault-sdk-r8test` proves the consumer rules (section 7). The `qa` build type of `:app` proves the whole minified app through its UI (below). |
 | gitleaks | 8.30.1 | In CI (official binary, checksum verified) and as a pre-commit hook. |
 | Dependabot | — | Gradle and GitHub Actions, weekly. |
 | Dependency verification | `gradle/verification-metadata.xml` | Hashes of all artifacts. |
@@ -113,13 +115,32 @@ CI (GitHub Actions):
 
 1. `build`: `assembleDebug assembleRelease`; compiles `:vault-sdk` and `:app` and builds the minified, unsigned `:app` release.
 2. `test`: unit tests.
-3. `lint`: Android Lint, detekt with type resolution (`detektMain`, `detektTest`), `checkForbiddenDependencies`, `checkR8TestRules` (guards `vault-sdk-r8test/r8-test-rules.pro`) and a named step running `checkNoInternetPermission` (fails if the merged app manifest contains `android.permission.INTERNET`).
+3. `lint`: Android Lint, detekt with type resolution (`detektMain`, `detektTest`), `checkForbiddenDependencies`, `checkR8TestRules` (guards `vault-sdk-r8test/r8-test-rules.pro` and, in `:app`, `proguard-test-rules.pro` and the `qa`-only `proguard-qa-rules.pro`) and a named step running `checkNoInternetPermission` (fails if the merged app manifest contains `android.permission.INTERNET`).
 4. `api-check`: `checkKotlinAbi`.
 5. `secrets`: gitleaks.
-6. `instrumented`: instrumented tests on an emulator (Keystore, SQLCipher, argon2kt and the minified `:vault-sdk-r8test` APK) with API 30 and API 36.
+6. `instrumented`: instrumented tests on an emulator (Keystore, SQLCipher, argon2kt, the Compose UI tests of `:app` and the minified `:vault-sdk-r8test` APK) with API 30 and API 36, then the minified smoke test of the app (below).
+   - Each script has two Gradle invocations on the same emulator: `./gradlew connectedDebugAndroidTest` (every module, unminified) and `./gradlew :app:connectedQaAndroidTest -Pkyuri.minifiedTests=true` (the smoke test). The second one only runs if the first passed, and both are covered by the retry rule and by the failure report upload.
    - The test step creates a marker file as its first command. If the step fails and the marker does not exist (the emulator failed before any test started), an identical second step runs once. A failure after the marker exists is not retried, so flaky tests stay visible.
    - On API 36 only, after the tests: `:vault-sdk:testDebugUnitTest` and `vaultSdkCoverageVerification` (combined unit and instrumented line coverage of `:vault-sdk` of at least 80 %), and the HTML and XML report is uploaded as the `sdk-coverage-report` artifact with `actions/upload-artifact` v7.0.2, pinned by commit SHA.
    - Local command, with a device attached: `./gradlew :vault-sdk:testDebugUnitTest :vault-sdk:connectedDebugAndroidTest vaultSdkCoverageVerification`. `verifyLocal` stays non-instrumented, so it does not run the gate; it does run `assembleRelease` and `checkR8TestRules`.
+
+### Minified smoke test and the `qa` build type (change `create-and-unlock`, design D14)
+
+`:app` has a third build type, `qa`, that exists only to run the real UI of the minified app in a test:
+
+| Aspect | Rule |
+|---|---|
+| Build type | `initWith(release)`, `isDebuggable = false` (R8 obfuscates only non-debuggable variants), `matchingFallbacks += "release"`, minified and shrunk like release. |
+| Identity | Signed with the **debug key**, `applicationIdSuffix = ".qa"`, `versionNameSuffix = "-qa"`, so it can never be mistaken for a release or installed over one. |
+| Never published | `checkNoQaPublication` fails when a workflow file (comments ignored) names a Gradle task `publish*Qa*`, `bundle*Qa*`, `upload*Qa*` or `assemble*Qa*`, or points at the `qa` APK or AAB output folders. Running `connectedQaAndroidTest` is allowed, because it never ships the APK. The task is wired into `check` and `verifyLocal`. |
+| Selecting it | `-Pkyuri.minifiedTests=true` sets `testBuildType = "qa"` and the instrumentation runner argument `class` to `com.kyuri.vault.app.smoke.MinifiedSmokeTest`, locally and in CI. The default stays `debug`, so the Compose UI tests run fast and unminified. On `debug` the smoke test skips itself through an assumption. |
+| Test APK rules | `proguard-test-rules.pro` (`testProguardFiles`) keeps only test classes and test frameworks: `com.kyuri.vault.app.smoke`, `org.junit`, `junit`, `androidx.test`. |
+| `qa`-only rules file | `app/proguard-qa-rules.pro`, used by `qa` and never by release. It holds exactly two rules, both `-keep class <package>.** { *; }`, the only keep rules that target non-test code: `androidx.tracing` (loaded by `androidx.test.runner` at startup; the app does not use it, so R8 removes it and AGP does not package it in the test APK) and `kotlin` (`kotlin.LazyKt`, needed by `androidx.test` at startup; kept whole instead of class by class). Both are runtime that the test framework shares with the app, not code under test. The app, the SDK, argon2kt and SQLCipher stay minified with only their own consumer rules. The cost: the smoke test no longer checks how R8 shrinks the Kotlin standard library. |
+| Guarding the rules | `checkR8TestRules` runs `checkR8QaRules` (and the test-rules check) in `:app`. `checkR8QaRules` accepts exactly those two rules, each once, and fails on any other rule or package, a broader wildcard, a missing or repeated rule, `-dontobfuscate`, `-dontshrink`, `-dontoptimize` or `-include`. |
+| Driver and locators | UiAutomator 2.3.0 (section 4). Elements are found by `testTag` exposed as resource id (`testTagsAsResourceId`), never by text, so nothing depends on the device language. The flag is the resource `kyuri_test_tags_as_resource_id`: `true` in `qa` only, `false` in debug and release. The tag names live in one internal object of `:app`. |
+| What it checks | Create a vault, lock with the button, enter a wrong PIN and see the attempts left, then unlock; and that an SDK internal class is not found by its source name. The name is built at runtime, because R8 rewrites a constant `Class.forName("...")` argument to the obfuscated name and the check would prove nothing. |
+
+**Connected-results check (every module, every instrumented run).** AGP exits with code 0 when the instrumentation process crashes before the first test (for example a class missing at runner startup): it writes one synthetic `android-test` / `testRunFailed` failure to the JUnit XML, but `connected<Variant>AndroidTest` still succeeds. A crash after some tests have run does fail the task. Without a guard, CI would stay green having run nothing. So the convention plugins of `:app` and of the Android libraries register `check<Variant>ConnectedTestResults`, which **finalizes** every `connected<Variant>AndroidTest` task, so it runs even when the connected task succeeds. It fails unless the XML results show at least one executed test (skipped tests and the synthetic suite do not count) and zero failures or errors; an unreadable file counts as an error. The results folder is emptied before each run, so results of an earlier run can never pass for the current one. It was verified to fail on a provoked crash on `debug` and on `qa`, and to pass on healthy runs.
 
 ## 6. Stack decisions and their reasons
 
@@ -193,11 +214,11 @@ These quality and security items are part of the stack but are not set up yet, b
 | Dependency verification (`gradle/verification-metadata.xml`) | — (section 5) | Change 4 — entries and screens | Room, SQLCipher, argon2kt and Navigation are in by then, so the dependency set is mostly complete and the hash file stops changing on every change. |
 | SBOM (CycloneDX Gradle plugin) | — (section 5) | Change 5 — remaining features and first release | The SBOM is generated per release; there is no release before change 5. |
 | Release signing (keystore outside the repo, secrets in CI) | RNF-10 | Change 5 — remaining features and first release | Only needed to publish a signed APK; debug builds suffice until then. |
-| Full release smoke test on the minified app | RNF-08 | Change 3: on the minified app, create a vault and unlock it. Change 4: also read an entry | Creation and unlock arrive in change 3 and entries in change 4; before then there is no flow to run on the release build. |
+| Full release smoke test on the minified app | RNF-08 | Change 3 (done): on the minified `qa` app, create a vault, lock it, enter a wrong PIN and unlock. Change 4 still extends it: also read an entry | The change 3 part is built (section 5, "Minified smoke test and the `qa` build type"). Entries arrive in change 4; before then there is no such flow to run on the minified build. |
 
 Done earlier than first planned:
 
 | Item | Requirement | Done in | Notes |
 |---|---|---|---|
 | Coverage gate (≥ 80 % of SDK lines, JaCoCo) | RNF-15 | Change `encryption-and-keys` (was change 2 — encryption and keys) | Done. Section 5 describes the tool and the CI job. |
-| R8 (`isMinifyEnabled` and `isShrinkResources` in `:app` release), `consumer-rules.pro` in `:vault-sdk` with the argon2kt and SQLCipher JNI keep rules, `-assumenosideeffects` stripping of `android.util.Log`, CI `assembleRelease`, and the minified `:vault-sdk-r8test` instrumented test of Argon2id, AES-GCM and the SQLCipher open | RNF-08 | Change `encryption-and-keys` (was change 5) | Done. Argon2id and SQLCipher arrive in this change, and missing JNI keep rules only show up on a minified build, so the first native code is tested on release from the start. The `r8-analyzer` skill is installed. The full smoke test above stays deferred. |
+| R8 (`isMinifyEnabled` and `isShrinkResources` in `:app` release), `consumer-rules.pro` in `:vault-sdk` with the argon2kt and SQLCipher JNI keep rules, `-assumenosideeffects` stripping of `android.util.Log`, CI `assembleRelease`, and the minified `:vault-sdk-r8test` instrumented test of Argon2id, AES-GCM and the SQLCipher open | RNF-08 | Change `encryption-and-keys` (was change 5) | Done. Argon2id and SQLCipher arrive in this change, and missing JNI keep rules only show up on a minified build, so the first native code is tested on release from the start. The `r8-analyzer` skill is installed. The full smoke test of the minified app followed in change `create-and-unlock` (row above). |

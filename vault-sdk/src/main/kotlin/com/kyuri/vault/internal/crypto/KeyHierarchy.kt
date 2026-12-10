@@ -1,7 +1,9 @@
 package com.kyuri.vault.internal.crypto
 
+import com.kyuri.vault.VaultError
 import com.kyuri.vault.VaultResult
 import com.kyuri.vault.internal.keystore.DeviceSecretProvider
+import com.kyuri.vault.internal.keystore.KeystoreOutcome
 import com.kyuri.vault.policy.KdfParams
 import java.security.SecureRandom
 
@@ -37,13 +39,18 @@ internal class KeyHierarchy(
      * that fails (`KeyInvalidated`, `Locked`, `Storage`, `InsufficientMemory`). The Keystore is asked first, so
      * a locked device or a missing key fails before any 64 MiB derivation.
      *
+     * `Failure(Locked)` from this function means exactly one thing: the Keystore refused the device secret
+     * because the device is locked ([KeystoreOutcome.DeviceLocked]). No other step returns `Locked`, so the unlock
+     * flow (design D5) can rely on it to give the attempt back; a test pins this.
+     *
      * The caller owns [pin] and zeroes it.
      */
     suspend fun deriveKek(pin: CharArray, salt: ByteArray, params: KdfParams): VaultResult<ByteArray> {
         requireSalt(salt)
         return when (val device = deviceSecret.compute(salt)) {
-            is VaultResult.Failure -> device
-            is VaultResult.Success ->
+            KeystoreOutcome.DeviceLocked -> VaultResult.Failure(VaultError.Locked)
+            is KeystoreOutcome.Failure -> VaultResult.Failure(device.error)
+            is KeystoreOutcome.Success ->
                 try {
                     kekWithDeviceSecret(pin, salt, params, device.value)
                 } finally {

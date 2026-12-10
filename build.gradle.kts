@@ -12,6 +12,7 @@ val verifyLocalTaskNames = setOf(
     "checkForbiddenDependencies",
     "checkR8TestRules",
     "checkNoInternetPermission",
+    "checkNoQaPublication",
     "checkKotlinAbi",
 )
 

@@ -36,8 +36,8 @@ Suggested delivery order: E1 → E2 → E3 (Login first) → E4 → E5 → E6 �
 - **Given** the PIN is trivial (six equal digits, a sequence such as 123456 or 654321, a repetition such as 121212, or one of the most common ones), **then** I see "PIN muy fácil de adivinar" ("PIN too easy to guess") and must choose another.
 - **Given** the repetition does not match, **then** I see the error, the dots are cleared, the keypad is reshuffled and nothing is created.
 - **Given** I am about to create it, **then** I see a clear warning that forgetting the PIN, without active biometrics, means losing the vault, and I must accept it.
-- Technical notes: the VK is generated, Argon2id is calibrated, the Keystore HMAC key is created and `vault.keys` is written. See RF-01, RNF-02.
-- **SDK:** `setup.validatePin` applies the trivial PIN rules; `setup.create` generates the VK, calibrates Argon2id, creates `kyuri_vault_pin_v1` and writes `vault.keys`. `keypad.newLayout(SHUFFLED)` provides each layout.
+- Technical notes: the VK is generated, the policy Argon2id parameters are recorded, the Keystore HMAC keys are created and `vault.keys` is written. See RF-01, RNF-02.
+- **SDK:** `setup.validatePin` applies the trivial PIN rules; `setup.create` generates the VK, records the policy KDF parameters, creates `kyuri_vault_pin_v1` and `kyuri_vault_attempts_v1`, and writes `vault.keys`. `keypad.newLayout(SHUFFLED)` provides each layout.
 - **App:** "Ingresa PIN" ("Enter PIN") and "Confirma PIN" ("Confirm PIN") screens, non-recovery warning with checkbox, error chip "El pin no coincide" ("PIN doesn't match") and new layout after the error.
 
 ### HU-02 · Enable biometric unlock · M · 3 pts

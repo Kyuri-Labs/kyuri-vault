@@ -2,6 +2,12 @@ package com.kyuri.vault.internal.concurrency
 
 import com.kyuri.vault.KyuriVault
 import com.kyuri.vault.VaultState
+import com.kyuri.vault.internal.DefaultPinKeypad
+import com.kyuri.vault.internal.UnusedVaultSession
+import com.kyuri.vault.internal.UnusedVaultSetup
+import com.kyuri.vault.keypad.PinKeypad
+import com.kyuri.vault.session.VaultSession
+import com.kyuri.vault.setup.VaultSetup
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import org.junit.jupiter.api.AfterEach
@@ -18,6 +24,9 @@ import java.util.concurrent.atomic.AtomicInteger
 class VaultInstanceHolderTest {
     private class FakeVault : KyuriVault {
         override val state: StateFlow<VaultState> = MutableStateFlow(VaultState.NotCreated)
+        override val setup: VaultSetup = UnusedVaultSetup()
+        override val keypad: PinKeypad = DefaultPinKeypad(pinLength = 6)
+        override val session: VaultSession = UnusedVaultSession()
     }
 
     @BeforeEach

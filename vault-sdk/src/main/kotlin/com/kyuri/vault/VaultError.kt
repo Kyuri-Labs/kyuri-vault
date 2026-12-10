@@ -1,5 +1,7 @@
 package com.kyuri.vault
 
+import com.kyuri.vault.setup.TrivialPinReason
+
 /**
  * Expected failures of SDK operations. No entry carries key material, PIN digits, plaintext or internal
  * details such as paths or Keystore aliases: its text form is its name plus its public fields.
@@ -16,6 +18,12 @@ public sealed interface VaultError {
 
     /** The PIN and its confirmation differ. */
     public data object PinMismatch : VaultError
+
+    /**
+     * The PIN is not acceptable: [reason] names the trivial pattern it matches, or is `null` when the PIN is
+     * incomplete (shorter than the policy's `pinLength`).
+     */
+    public data class WeakPin(val reason: TrivialPinReason?) : VaultError
 
     /** The user has not acknowledged that the vault cannot be recovered. */
     public data object UnrecoverableNotAcknowledged : VaultError

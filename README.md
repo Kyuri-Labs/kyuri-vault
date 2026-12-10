@@ -27,6 +27,8 @@ Foundation only. The repository currently contains the build, the quality gates 
 
 `verifyLocal` runs every non-instrumented check of CI: `assembleDebug`, `assembleRelease`, `testDebugUnitTest`, `lint`, `detektMain`, `detektTest` (detekt with type resolution), `checkForbiddenDependencies`, `checkNoInternetPermission` and `checkKotlinAbi`. The release build enables R8 with the SDK's `consumer-rules.pro` (argon2kt and SQLCipher JNI keeps) and is left unsigned; signing is not configured yet. Instrumented tests (`connectedDebugAndroidTest`) need an emulator or device.
 
+The `qa` build type of `:app` is for tests only: minified like release but debug-signed and installed as `com.kyuri.vault.qa`. Run the minified instrumented tests with `./gradlew :app:connectedQaAndroidTest -Pkyuri.minifiedTests=true`; never publish it (`checkNoQaPublication` fails if a workflow does).
+
 ### SDK coverage gate
 
 CI fails when line coverage of `:vault-sdk` (unit and instrumented tests combined) is below 80 %. To run the same check locally, with an emulator or device attached:
@@ -54,3 +56,5 @@ See also [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 ## License
 
 [MIT](LICENSE). Author: Kyuri Labs.
+
+The app bundles the Host Grotesk and JetBrains Mono fonts under the SIL Open Font License 1.1 (see `app/licenses/`).
