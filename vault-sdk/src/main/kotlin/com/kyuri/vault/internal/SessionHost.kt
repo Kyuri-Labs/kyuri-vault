@@ -1,16 +1,26 @@
 package com.kyuri.vault.internal
 
 import com.kyuri.vault.internal.keys.VaultKeyHolder
+import com.kyuri.vault.internal.storage.SessionStorage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * One unlocked session: the Vault Key holder and the `Job` that owns the session's coroutines (design D7). Ending
- * it cancels the job and zeroes the key.
+ * One unlocked session: the Vault Key holder, the `Job` that owns the session's coroutines (design D7) and the
+ * [SessionStorage] of its database. Ending it refuses new storage leases and starts the close, cancels the job and
+ * zeroes the key. The Vault Key goes last, which is safe: the storage derives its keys under a lease and treats a
+ * released Vault Key as the lock.
  */
-internal class ActiveSession(val epoch: Long, val job: Job, val keyHolder: VaultKeyHolder) {
+internal class ActiveSession(
+    val epoch: Long,
+    val job: Job,
+    val keyHolder: VaultKeyHolder,
+    val storage: SessionStorage,
+) {
     fun end() {
+        storage.end()
         job.cancel()
         keyHolder.release()
     }
@@ -27,8 +37,14 @@ internal class ActiveSession(val epoch: Long, val job: Job, val keyHolder: Vault
  * held, except a lock, which is synchronous and also ends the session. Every change of the session is serialized
  * on this object, so a lock and an unlock commit never interleave.
  */
-internal class SessionHost(private val vaultScope: CoroutineScope) {
+internal class SessionHost(
+    private val vaultScope: CoroutineScope,
+    private val newStorage: (job: Job, keyHolder: VaultKeyHolder) -> SessionStorage,
+) {
     private val epochCounter = AtomicLong()
+
+    // Storages of ended sessions whose database is not closed yet; wipe and reset wait for them (design D2).
+    private val closing: MutableSet<SessionStorage> = ConcurrentHashMap.newKeySet()
 
     @Volatile
     private var active: ActiveSession? = null
@@ -54,10 +70,13 @@ internal class SessionHost(private val vaultScope: CoroutineScope) {
     @Synchronized
     fun start(vaultKey: ByteArray): ActiveSession {
         end()
+        val job = Job(vaultScope.coroutineContext[Job])
+        val keyHolder = VaultKeyHolder(vaultKey)
         val session = ActiveSession(
             epoch = epochCounter.incrementAndGet(),
-            job = Job(vaultScope.coroutineContext[Job]),
-            keyHolder = VaultKeyHolder(vaultKey),
+            job = job,
+            keyHolder = keyHolder,
+            storage = newStorage(job, keyHolder),
         )
         active = session
         onStarted(session)
@@ -70,7 +89,20 @@ internal class SessionHost(private val vaultScope: CoroutineScope) {
         val session = active ?: return
         active = null
         epochCounter.incrementAndGet()
+        closing.removeAll { it.isClosed }
+        closing += session.storage
         session.end()
+    }
+
+    /**
+     * Suspends until the database of every ended session is closed and its keys are gone (at most the close deadline
+     * after the end). Wipe and reset call it before they delete the database files.
+     */
+    suspend fun awaitStorageClosed() {
+        for (storage in closing.toList()) {
+            storage.awaitClosed()
+            closing -= storage
+        }
     }
 
     /**

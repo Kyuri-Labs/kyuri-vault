@@ -58,6 +58,21 @@ data object Vault : AppKey {
     override val topLevel: TopLevel get() = TopLevel.VAULT
 }
 
+/** The Register screen (a new entry), reached from [Vault]. Discarded with the rest of the stack on a lock. */
+@Serializable
+data object EntryCreate : AppKey {
+    override val topLevel: TopLevel get() = TopLevel.VAULT
+}
+
+/**
+ * The Detail screen of one entry, reached from [Vault]. [id] is the entry id (a random UUID, not a secret), so the
+ * key is safe in saved state.
+ */
+@Serializable
+data class EntryDetail(val id: String) : AppKey {
+    override val topLevel: TopLevel get() = TopLevel.VAULT
+}
+
 /** Explanation shown while the vault is `Unrecoverable`, with the erase and restore options. */
 @Serializable
 data object Unrecoverable : AppKey {

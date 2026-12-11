@@ -1,6 +1,7 @@
 package com.kyuri.vault
 
 import android.content.Context
+import com.kyuri.vault.entries.EntryRepository
 import com.kyuri.vault.internal.concurrency.VaultInstanceHolder
 import com.kyuri.vault.keypad.PinKeypad
 import com.kyuri.vault.session.VaultSession
@@ -20,6 +21,9 @@ public interface KyuriVault {
 
     /** Unlock, lock and the lockout countdown. */
     public val session: VaultSession
+
+    /** Entries: list, search, read, validate, create and delete. Every operation needs an unlocked vault. */
+    public val entries: EntryRepository
 
     public companion object {
         /**

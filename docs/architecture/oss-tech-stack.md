@@ -46,7 +46,7 @@ Package rules:
 
 | Function | Library | Version | Decision |
 |---|---|---|---|
-| Database | Room (`androidx.room`) | 2.8.5 | Room 2.x is used, not Room 3. Room 3 (`androidx.room3`) removes `SupportSQLite` and requires a `SQLiteDriver`, and SQLCipher currently integrates through `SupportOpenHelperFactory`. Migrating to Room 3 remains a future task. |
+| Database | Room (`androidx.room`: `room-runtime`, `room-compiler` through KSP, `room-testing` for instrumented tests, and the `androidx.room` Gradle plugin) | 2.8.5 (the latest 2.8.x stable on Google Maven, verified 2026-12-10) | Room 2.x is used, not Room 3. Room 3 (`androidx.room3`) removes `SupportSQLite` and requires a `SQLiteDriver`, and SQLCipher currently integrates through `SupportOpenHelperFactory`. Migrating to Room 3 remains a future task. Added in change `entries-core`. The schema is exported to `vault-sdk/schemas/` (Room Gradle plugin, `schemaDirectory`) and committed. `VaultDatabase`, the entities and the KSP-generated classes are `internal`; the ABI dump `vault-sdk/api/vault-sdk.api` contains no Room or generated class (checked by `ApiContractTest`). |
 | DB encryption | `net.zetetic:sqlcipher-android` | 4.21.0 (latest on Maven Central, verified 2026-12-09) | It is Zetetic's new artifact. The old `android-database-sqlcipher` is being retired. Requires `androidx.sqlite:sqlite`. Added in change `encryption-and-keys`. |
 | PIN and export KDF | `com.lambdapioneer.argon2kt:argon2kt` | 1.6.0 (latest on Maven Central, verified 2026-12-09) | MIT-licensed native Argon2 binding that uses direct buffers and allows overwriting secrets. Added in change `encryption-and-keys`; its JNI classes are protected by `@androidx.annotation.Keep`. |
 | SQLite support API | `androidx.sqlite:sqlite` | 2.7.1 (latest stable 2.7.x on Google Maven, verified 2026-12-09) | Required by `sqlcipher-android` (at least 2.7.0). Declared explicitly so the version is pinned in the catalog. `implementation` of `:vault-sdk` only. |
@@ -79,8 +79,9 @@ SDK tests:
 | Dependency injection | Hilt (`com.google.dagger:hilt-android`) | 2.61 | Chosen over manual injection because it is the standard expected in a portfolio. 2.61 (stable, 2026-12-02) instead of 2.59.2: 2.59.2 bundles kotlin-metadata-jvm 2.2.20, which cannot read Kotlin 2.4 metadata; 2.61 bundles 2.3.21 and builds with Kotlin 2.4.21 and AGP 9.5.1 (verified by build). The Hilt plugin requires AGP 9.0+. |
 | Hilt + Compose | `androidx.hilt:hilt-lifecycle-viewmodel-compose` | 1.4.0 (latest stable, verified 2026-12-09) | `hiltViewModel()` for Navigation 3 destinations; replaces `hilt-navigation-compose`, which is not used with Navigation 3. |
 | Lifecycle | `androidx.lifecycle` (viewmodel-compose, runtime-compose) | 2.11.1 | Plus `activity-compose` 1.13.0. |
-| Annotation processor | KSP for Hilt | See section 2 | No KAPT. |
+| Annotation processor | KSP for Room (in `:vault-sdk`) and Hilt (in `:app`) | See section 2 | No KAPT. |
 | UI tests | Compose UI test (`ui-test-junit4` as `androidTestImplementation`, `ui-test-manifest` as `debugImplementation`, both from the BOM) + Hilt testing | BOM 2026.09.00 | Compose UI tests of every screen, on the unminified `debug` build, with fake state and lambdas. They are not used for the minified smoke test: compose-ui-test shares `kotlinx.coroutines` and the Compose runtime with the app, which R8 shrinks to what the app uses, so the test APK crashed with `NoClassDefFoundError: kotlinx.coroutines.JobKt` (section 5). |
+| Secure text field | `androidx.compose.material3:material3` `OutlinedSecureTextField` | 1.4.0 (resolved by BOM 2026.09.00; the class `SecureTextFieldKt` with `OutlinedSecureTextField` is in `material3-android` 1.4.0, verified 2026-12-10) | Fields for PIN-like secrets and passwords of the Register screen (change `entries-core`). No `BasicSecureTextField` fallback is needed. |
 | Minified smoke test driver | `androidx.test.uiautomator:uiautomator` | 2.3.0 (checked on Google Maven, 2026-12-10) | `androidTestImplementation` of `:app`. Its POM depends only on `androidx.annotation`, `androidx.tracing` and `junit`, so the test APK packages it whole and shares no runtime with the app beyond the two `qa` keep exceptions (section 5). 2.4.x was rejected: it depends on `androidx.test:core` 1.7.0, which pulls `kotlinx-coroutines-core-jvm` and brings back the problem above. The smoke test therefore uses no `ActivityScenario` and no `androidx.test:core` API; it starts the app through its launcher intent. |
 
 App rules:
@@ -102,7 +103,7 @@ App rules:
 | R8 | Included in AGP | `:app` release is minified and shrunk (`isMinifyEnabled`, `isShrinkResources`), unsigned until change 5. `:vault-sdk` ships `consumer-rules.pro` (argon2kt and SQLCipher JNI keeps, deliberately duplicating the libraries' own rules, and `-assumenosideeffects` for `android.util.Log`); `:app` has no SDK rules. `:vault-sdk-r8test` proves the consumer rules (section 7). The `qa` build type of `:app` proves the whole minified app through its UI (below). |
 | gitleaks | 8.30.1 | In CI (official binary, checksum verified) and as a pre-commit hook. |
 | Dependabot | — | Gradle and GitHub Actions, weekly. |
-| Dependency verification | `gradle/verification-metadata.xml` | Hashes of all artifacts. |
+| Dependency verification | `gradle/verification-metadata.xml` | SHA-256 of every artifact and plugin; signatures are off (change `entries-core`, design D11). Regenerated only by a person after reviewing the change, never by a workflow; the procedure is in [CONTRIBUTING.md](../../CONTRIBUTING.md#dependency-verification). A failing CI job prints the command and the review checklist. The task list is `VERIFICATION_TASKS` in `.github/workflows/ci.yml`. |
 | SBOM | CycloneDX Gradle plugin | Generated on every release. |
 
 detekt rules (design D12 of `engineering-standards-alignment`). Several rules need type resolution and are silently skipped by the plain `detekt` task, so CI and `verifyLocal` run `detektMain detektTest`:
@@ -209,12 +210,20 @@ The product and architecture documents are versioned in `docs/`, so the document
 
 These quality and security items are part of the stack but are not set up yet, because there is nothing for them to act on. Each is assigned to the change where it starts to matter; that change's proposal must include it.
 
+Change 4 ("entries and screens") is split in three changes (decided 2026-12-10; details in the design of change `entries-core`):
+
+| Change | Scope |
+|---|---|
+| 4a `entries-core` | Room schema over SQLCipher; entries in the SDK (create, validate, list, search, detail, delete); the "Bóveda" (Vault), "Registro" (Register) and "Detalle" (Detail) screens with secrets hidden; dependency verification; the minified smoke test creates and reads an entry. |
+| 4b | Re-authentication with the PIN (`ReAuthenticator`, atomic single-use `AuthToken`), reveal, secure clipboard (review H17) and the "Edición" (Edit) screen. All `[crypto review]`. |
+| 4c | The "Generador" (Generator) as a tab and from the password field of Register and Edit, the bottom bar, and the strength bar (RF-18). |
+
 | Item | Requirement | Deferred to | Why then |
 |---|---|---|---|
-| Dependency verification (`gradle/verification-metadata.xml`) | — (section 5) | Change 4 — entries and screens | Room, SQLCipher, argon2kt and Navigation are in by then, so the dependency set is mostly complete and the hash file stops changing on every change. |
+| ~~Dependency verification (`gradle/verification-metadata.xml`)~~ — done in change 4a `entries-core` | — (section 5) | Change 4a `entries-core` | Room, SQLCipher, argon2kt and Navigation are in by then, so the dependency set is mostly complete and the hash file stops changing on every change. |
 | SBOM (CycloneDX Gradle plugin) | — (section 5) | Change 5 — remaining features and first release | The SBOM is generated per release; there is no release before change 5. |
 | Release signing (keystore outside the repo, secrets in CI) | RNF-10 | Change 5 — remaining features and first release | Only needed to publish a signed APK; debug builds suffice until then. |
-| Full release smoke test on the minified app | RNF-08 | Change 3 (done): on the minified `qa` app, create a vault, lock it, enter a wrong PIN and unlock. Change 4 still extends it: also read an entry | The change 3 part is built (section 5, "Minified smoke test and the `qa` build type"). Entries arrive in change 4; before then there is no such flow to run on the minified build. |
+| Full release smoke test on the minified app | RNF-08 | Change 3 (done): on the minified `qa` app, create a vault, lock it, enter a wrong PIN and unlock. Change 4a (`entries-core`) extends it: also create and read an entry | The change 3 part is built (section 5, "Minified smoke test and the `qa` build type"). Entries arrive in change 4a; before then there is no such flow to run on the minified build. |
 
 Done earlier than first planned:
 

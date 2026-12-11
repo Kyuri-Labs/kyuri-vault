@@ -1,5 +1,6 @@
 package com.kyuri.vault
 
+import com.kyuri.vault.entries.ValidationReport
 import com.kyuri.vault.setup.TrivialPinReason
 
 /**
@@ -27,6 +28,9 @@ public sealed interface VaultError {
 
     /** The user has not acknowledged that the vault cannot be recovered. */
     public data object UnrecoverableNotAcknowledged : VaultError
+
+    /** A draft is not valid; [report] lists every problem. It carries no secret value. */
+    public data class Validation(val report: ValidationReport) : VaultError
 
     /** The requested item does not exist. */
     public data object NotFound : VaultError

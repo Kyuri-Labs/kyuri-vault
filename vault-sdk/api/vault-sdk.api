@@ -1,5 +1,6 @@
 public abstract interface class com/kyuri/vault/KyuriVault {
 	public static final field Companion Lcom/kyuri/vault/KyuriVault$Companion;
+	public abstract fun getEntries ()Lcom/kyuri/vault/entries/EntryRepository;
 	public abstract fun getKeypad ()Lcom/kyuri/vault/keypad/PinKeypad;
 	public abstract fun getSession ()Lcom/kyuri/vault/session/VaultSession;
 	public abstract fun getSetup ()Lcom/kyuri/vault/setup/VaultSetup;
@@ -177,6 +178,17 @@ public final class com/kyuri/vault/VaultError$UnrecoverableNotAcknowledged : com
 	public fun toString ()Ljava/lang/String;
 }
 
+public final class com/kyuri/vault/VaultError$Validation : com/kyuri/vault/VaultError {
+	public fun <init> (Lcom/kyuri/vault/entries/ValidationReport;)V
+	public final fun component1 ()Lcom/kyuri/vault/entries/ValidationReport;
+	public final fun copy (Lcom/kyuri/vault/entries/ValidationReport;)Lcom/kyuri/vault/VaultError$Validation;
+	public static synthetic fun copy$default (Lcom/kyuri/vault/VaultError$Validation;Lcom/kyuri/vault/entries/ValidationReport;ILjava/lang/Object;)Lcom/kyuri/vault/VaultError$Validation;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getReport ()Lcom/kyuri/vault/entries/ValidationReport;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
 public final class com/kyuri/vault/VaultError$WeakPin : com/kyuri/vault/VaultError {
 	public fun <init> (Lcom/kyuri/vault/setup/TrivialPinReason;)V
 	public final fun component1 ()Lcom/kyuri/vault/setup/TrivialPinReason;
@@ -261,6 +273,394 @@ public final class com/kyuri/vault/VaultState$Unrecoverable : com/kyuri/vault/Va
 	public final fun getReason ()Lcom/kyuri/vault/UnrecoverableReason;
 	public fun hashCode ()I
 	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/entries/CardExpiry {
+	public fun <init> (II)V
+	public final fun component1 ()I
+	public final fun component2 ()I
+	public final fun copy (II)Lcom/kyuri/vault/entries/CardExpiry;
+	public static synthetic fun copy$default (Lcom/kyuri/vault/entries/CardExpiry;IIILjava/lang/Object;)Lcom/kyuri/vault/entries/CardExpiry;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getMonth ()I
+	public final fun getYear ()I
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/entries/DraftField : java/lang/Enum {
+	public static final field CARD_CVV Lcom/kyuri/vault/entries/DraftField;
+	public static final field CARD_EXPIRY Lcom/kyuri/vault/entries/DraftField;
+	public static final field CARD_HOLDER Lcom/kyuri/vault/entries/DraftField;
+	public static final field CARD_NUMBER Lcom/kyuri/vault/entries/DraftField;
+	public static final field NAME Lcom/kyuri/vault/entries/DraftField;
+	public static final field NOTE_CONTENT Lcom/kyuri/vault/entries/DraftField;
+	public static final field PASSWORD Lcom/kyuri/vault/entries/DraftField;
+	public static final field USERNAME Lcom/kyuri/vault/entries/DraftField;
+	public static final field WIFI_PASSWORD Lcom/kyuri/vault/entries/DraftField;
+	public static final field WIFI_SECURITY Lcom/kyuri/vault/entries/DraftField;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/kyuri/vault/entries/DraftField;
+	public static fun values ()[Lcom/kyuri/vault/entries/DraftField;
+}
+
+public abstract interface class com/kyuri/vault/entries/EntryDetail {
+	public abstract fun getCreatedAt ()Lkotlin/time/Instant;
+	public abstract fun getId-8XGQBHM ()Ljava/lang/String;
+	public abstract fun getName ()Ljava/lang/String;
+	public abstract fun getType ()Lcom/kyuri/vault/entries/EntryType;
+	public abstract fun getUpdatedAt ()Lkotlin/time/Instant;
+}
+
+public final class com/kyuri/vault/entries/EntryDetail$Card : com/kyuri/vault/entries/EntryDetail {
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Lkotlin/time/Instant;Lkotlin/time/Instant;Ljava/lang/String;Ljava/lang/String;Lcom/kyuri/vault/entries/CardExpiry;ZLcom/kyuri/vault/entries/SecretRef;Lcom/kyuri/vault/entries/SecretRef;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-8XGQBHM ()Ljava/lang/String;
+	public final fun component10 ()Lcom/kyuri/vault/entries/SecretRef;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Lkotlin/time/Instant;
+	public final fun component4 ()Lkotlin/time/Instant;
+	public final fun component5 ()Ljava/lang/String;
+	public final fun component6 ()Ljava/lang/String;
+	public final fun component7 ()Lcom/kyuri/vault/entries/CardExpiry;
+	public final fun component8 ()Z
+	public final fun component9 ()Lcom/kyuri/vault/entries/SecretRef;
+	public final fun copy-z__3cYM (Ljava/lang/String;Ljava/lang/String;Lkotlin/time/Instant;Lkotlin/time/Instant;Ljava/lang/String;Ljava/lang/String;Lcom/kyuri/vault/entries/CardExpiry;ZLcom/kyuri/vault/entries/SecretRef;Lcom/kyuri/vault/entries/SecretRef;)Lcom/kyuri/vault/entries/EntryDetail$Card;
+	public static synthetic fun copy-z__3cYM$default (Lcom/kyuri/vault/entries/EntryDetail$Card;Ljava/lang/String;Ljava/lang/String;Lkotlin/time/Instant;Lkotlin/time/Instant;Ljava/lang/String;Ljava/lang/String;Lcom/kyuri/vault/entries/CardExpiry;ZLcom/kyuri/vault/entries/SecretRef;Lcom/kyuri/vault/entries/SecretRef;ILjava/lang/Object;)Lcom/kyuri/vault/entries/EntryDetail$Card;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getCreatedAt ()Lkotlin/time/Instant;
+	public final fun getCvv ()Lcom/kyuri/vault/entries/SecretRef;
+	public final fun getExpiry ()Lcom/kyuri/vault/entries/CardExpiry;
+	public final fun getHolder ()Ljava/lang/String;
+	public fun getId-8XGQBHM ()Ljava/lang/String;
+	public final fun getLast4 ()Ljava/lang/String;
+	public fun getName ()Ljava/lang/String;
+	public final fun getNumber ()Lcom/kyuri/vault/entries/SecretRef;
+	public fun getType ()Lcom/kyuri/vault/entries/EntryType;
+	public fun getUpdatedAt ()Lkotlin/time/Instant;
+	public fun hashCode ()I
+	public final fun isExpired ()Z
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/entries/EntryDetail$Login : com/kyuri/vault/entries/EntryDetail {
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Lkotlin/time/Instant;Lkotlin/time/Instant;Ljava/lang/String;Lcom/kyuri/vault/entries/SecretRef;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-8XGQBHM ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Lkotlin/time/Instant;
+	public final fun component4 ()Lkotlin/time/Instant;
+	public final fun component5 ()Ljava/lang/String;
+	public final fun component6 ()Lcom/kyuri/vault/entries/SecretRef;
+	public final fun copy-fr7XYUY (Ljava/lang/String;Ljava/lang/String;Lkotlin/time/Instant;Lkotlin/time/Instant;Ljava/lang/String;Lcom/kyuri/vault/entries/SecretRef;)Lcom/kyuri/vault/entries/EntryDetail$Login;
+	public static synthetic fun copy-fr7XYUY$default (Lcom/kyuri/vault/entries/EntryDetail$Login;Ljava/lang/String;Ljava/lang/String;Lkotlin/time/Instant;Lkotlin/time/Instant;Ljava/lang/String;Lcom/kyuri/vault/entries/SecretRef;ILjava/lang/Object;)Lcom/kyuri/vault/entries/EntryDetail$Login;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getCreatedAt ()Lkotlin/time/Instant;
+	public fun getId-8XGQBHM ()Ljava/lang/String;
+	public fun getName ()Ljava/lang/String;
+	public final fun getPassword ()Lcom/kyuri/vault/entries/SecretRef;
+	public fun getType ()Lcom/kyuri/vault/entries/EntryType;
+	public fun getUpdatedAt ()Lkotlin/time/Instant;
+	public final fun getUsername ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/entries/EntryDetail$Note : com/kyuri/vault/entries/EntryDetail {
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Lkotlin/time/Instant;Lkotlin/time/Instant;Lcom/kyuri/vault/entries/SecretRef;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-8XGQBHM ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Lkotlin/time/Instant;
+	public final fun component4 ()Lkotlin/time/Instant;
+	public final fun component5 ()Lcom/kyuri/vault/entries/SecretRef;
+	public final fun copy-UXy8Ffo (Ljava/lang/String;Ljava/lang/String;Lkotlin/time/Instant;Lkotlin/time/Instant;Lcom/kyuri/vault/entries/SecretRef;)Lcom/kyuri/vault/entries/EntryDetail$Note;
+	public static synthetic fun copy-UXy8Ffo$default (Lcom/kyuri/vault/entries/EntryDetail$Note;Ljava/lang/String;Ljava/lang/String;Lkotlin/time/Instant;Lkotlin/time/Instant;Lcom/kyuri/vault/entries/SecretRef;ILjava/lang/Object;)Lcom/kyuri/vault/entries/EntryDetail$Note;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getContent ()Lcom/kyuri/vault/entries/SecretRef;
+	public fun getCreatedAt ()Lkotlin/time/Instant;
+	public fun getId-8XGQBHM ()Ljava/lang/String;
+	public fun getName ()Ljava/lang/String;
+	public fun getType ()Lcom/kyuri/vault/entries/EntryType;
+	public fun getUpdatedAt ()Lkotlin/time/Instant;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/entries/EntryDetail$Wifi : com/kyuri/vault/entries/EntryDetail {
+	public synthetic fun <init> (Ljava/lang/String;Ljava/lang/String;Lkotlin/time/Instant;Lkotlin/time/Instant;Lcom/kyuri/vault/entries/WifiSecurity;Lcom/kyuri/vault/entries/SecretRef;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-8XGQBHM ()Ljava/lang/String;
+	public final fun component2 ()Ljava/lang/String;
+	public final fun component3 ()Lkotlin/time/Instant;
+	public final fun component4 ()Lkotlin/time/Instant;
+	public final fun component5 ()Lcom/kyuri/vault/entries/WifiSecurity;
+	public final fun component6 ()Lcom/kyuri/vault/entries/SecretRef;
+	public final fun copy-fr7XYUY (Ljava/lang/String;Ljava/lang/String;Lkotlin/time/Instant;Lkotlin/time/Instant;Lcom/kyuri/vault/entries/WifiSecurity;Lcom/kyuri/vault/entries/SecretRef;)Lcom/kyuri/vault/entries/EntryDetail$Wifi;
+	public static synthetic fun copy-fr7XYUY$default (Lcom/kyuri/vault/entries/EntryDetail$Wifi;Ljava/lang/String;Ljava/lang/String;Lkotlin/time/Instant;Lkotlin/time/Instant;Lcom/kyuri/vault/entries/WifiSecurity;Lcom/kyuri/vault/entries/SecretRef;ILjava/lang/Object;)Lcom/kyuri/vault/entries/EntryDetail$Wifi;
+	public fun equals (Ljava/lang/Object;)Z
+	public fun getCreatedAt ()Lkotlin/time/Instant;
+	public fun getId-8XGQBHM ()Ljava/lang/String;
+	public fun getName ()Ljava/lang/String;
+	public final fun getPassword ()Lcom/kyuri/vault/entries/SecretRef;
+	public final fun getSecurity ()Lcom/kyuri/vault/entries/WifiSecurity;
+	public fun getType ()Lcom/kyuri/vault/entries/EntryType;
+	public fun getUpdatedAt ()Lkotlin/time/Instant;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/kyuri/vault/entries/EntryDraft : java/lang/AutoCloseable {
+	public abstract fun getType ()Lcom/kyuri/vault/entries/EntryType;
+}
+
+public final class com/kyuri/vault/entries/EntryDraft$Card : com/kyuri/vault/entries/EntryDraft {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Lcom/kyuri/vault/secrets/SecretValue;Ljava/lang/String;Lcom/kyuri/vault/secrets/SecretValue;)V
+	public fun close ()V
+	public final fun getCvv ()Lcom/kyuri/vault/secrets/SecretValue;
+	public final fun getExpiry ()Ljava/lang/String;
+	public final fun getHolder ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getNumber ()Lcom/kyuri/vault/secrets/SecretValue;
+	public fun getType ()Lcom/kyuri/vault/entries/EntryType;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/entries/EntryDraft$Login : com/kyuri/vault/entries/EntryDraft {
+	public fun <init> (Ljava/lang/String;Ljava/lang/String;Lcom/kyuri/vault/secrets/SecretValue;)V
+	public fun close ()V
+	public final fun getName ()Ljava/lang/String;
+	public final fun getPassword ()Lcom/kyuri/vault/secrets/SecretValue;
+	public fun getType ()Lcom/kyuri/vault/entries/EntryType;
+	public final fun getUsername ()Ljava/lang/String;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/entries/EntryDraft$Note : com/kyuri/vault/entries/EntryDraft {
+	public fun <init> (Ljava/lang/String;Lcom/kyuri/vault/secrets/SecretValue;)V
+	public fun close ()V
+	public final fun getContent ()Lcom/kyuri/vault/secrets/SecretValue;
+	public final fun getTitle ()Ljava/lang/String;
+	public fun getType ()Lcom/kyuri/vault/entries/EntryType;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/entries/EntryDraft$Wifi : com/kyuri/vault/entries/EntryDraft {
+	public fun <init> (Ljava/lang/String;Lcom/kyuri/vault/entries/WifiSecurity;Lcom/kyuri/vault/secrets/SecretValue;)V
+	public fun close ()V
+	public final fun getName ()Ljava/lang/String;
+	public final fun getPassword ()Lcom/kyuri/vault/secrets/SecretValue;
+	public final fun getSecurity ()Lcom/kyuri/vault/entries/WifiSecurity;
+	public fun getType ()Lcom/kyuri/vault/entries/EntryType;
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/entries/EntryId {
+	public static final synthetic fun box-impl (Ljava/lang/String;)Lcom/kyuri/vault/entries/EntryId;
+	public static fun constructor-impl (Ljava/lang/String;)Ljava/lang/String;
+	public fun equals (Ljava/lang/Object;)Z
+	public static fun equals-impl (Ljava/lang/String;Ljava/lang/Object;)Z
+	public static final fun equals-impl0 (Ljava/lang/String;Ljava/lang/String;)Z
+	public final fun getValue ()Ljava/lang/String;
+	public fun hashCode ()I
+	public static fun hashCode-impl (Ljava/lang/String;)I
+	public fun toString ()Ljava/lang/String;
+	public static fun toString-impl (Ljava/lang/String;)Ljava/lang/String;
+	public final synthetic fun unbox-impl ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/entries/EntryQuery {
+	public fun <init> ()V
+	public fun <init> (Ljava/lang/String;Lcom/kyuri/vault/entries/EntryType;)V
+	public synthetic fun <init> (Ljava/lang/String;Lcom/kyuri/vault/entries/EntryType;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun component2 ()Lcom/kyuri/vault/entries/EntryType;
+	public final fun copy (Ljava/lang/String;Lcom/kyuri/vault/entries/EntryType;)Lcom/kyuri/vault/entries/EntryQuery;
+	public static synthetic fun copy$default (Lcom/kyuri/vault/entries/EntryQuery;Ljava/lang/String;Lcom/kyuri/vault/entries/EntryType;ILjava/lang/Object;)Lcom/kyuri/vault/entries/EntryQuery;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getText ()Ljava/lang/String;
+	public final fun getType ()Lcom/kyuri/vault/entries/EntryType;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public abstract interface class com/kyuri/vault/entries/EntryRepository {
+	public abstract fun create (Lcom/kyuri/vault/entries/EntryDraft;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun delete-o3EmU8o (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun getDetail-o3EmU8o (Ljava/lang/String;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+	public abstract fun observeSummaries (Lcom/kyuri/vault/entries/EntryQuery;)Lkotlinx/coroutines/flow/Flow;
+	public static synthetic fun observeSummaries$default (Lcom/kyuri/vault/entries/EntryRepository;Lcom/kyuri/vault/entries/EntryQuery;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
+	public abstract fun validate (Lcom/kyuri/vault/entries/EntryDraft;)Lcom/kyuri/vault/entries/ValidationReport;
+}
+
+public final class com/kyuri/vault/entries/EntryRepository$DefaultImpls {
+	public static synthetic fun observeSummaries$default (Lcom/kyuri/vault/entries/EntryRepository;Lcom/kyuri/vault/entries/EntryQuery;ILjava/lang/Object;)Lkotlinx/coroutines/flow/Flow;
+}
+
+public abstract interface class com/kyuri/vault/entries/EntrySubtitle {
+}
+
+public final class com/kyuri/vault/entries/EntrySubtitle$CardLast4 : com/kyuri/vault/entries/EntrySubtitle {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lcom/kyuri/vault/entries/EntrySubtitle$CardLast4;
+	public static synthetic fun copy$default (Lcom/kyuri/vault/entries/EntrySubtitle$CardLast4;Ljava/lang/String;ILjava/lang/Object;)Lcom/kyuri/vault/entries/EntrySubtitle$CardLast4;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getLast4 ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/entries/EntrySubtitle$Network : com/kyuri/vault/entries/EntrySubtitle {
+	public fun <init> (Lcom/kyuri/vault/entries/WifiSecurity;)V
+	public final fun component1 ()Lcom/kyuri/vault/entries/WifiSecurity;
+	public final fun copy (Lcom/kyuri/vault/entries/WifiSecurity;)Lcom/kyuri/vault/entries/EntrySubtitle$Network;
+	public static synthetic fun copy$default (Lcom/kyuri/vault/entries/EntrySubtitle$Network;Lcom/kyuri/vault/entries/WifiSecurity;ILjava/lang/Object;)Lcom/kyuri/vault/entries/EntrySubtitle$Network;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getSecurity ()Lcom/kyuri/vault/entries/WifiSecurity;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/entries/EntrySubtitle$Username : com/kyuri/vault/entries/EntrySubtitle {
+	public fun <init> (Ljava/lang/String;)V
+	public final fun component1 ()Ljava/lang/String;
+	public final fun copy (Ljava/lang/String;)Lcom/kyuri/vault/entries/EntrySubtitle$Username;
+	public static synthetic fun copy$default (Lcom/kyuri/vault/entries/EntrySubtitle$Username;Ljava/lang/String;ILjava/lang/Object;)Lcom/kyuri/vault/entries/EntrySubtitle$Username;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getValue ()Ljava/lang/String;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/entries/EntrySummary {
+	public synthetic fun <init> (Ljava/lang/String;Lcom/kyuri/vault/entries/EntryType;Ljava/lang/String;Lcom/kyuri/vault/entries/EntrySubtitle;Lkotlin/time/Instant;Lkotlin/time/Instant;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-8XGQBHM ()Ljava/lang/String;
+	public final fun component2 ()Lcom/kyuri/vault/entries/EntryType;
+	public final fun component3 ()Ljava/lang/String;
+	public final fun component4 ()Lcom/kyuri/vault/entries/EntrySubtitle;
+	public final fun component5 ()Lkotlin/time/Instant;
+	public final fun component6 ()Lkotlin/time/Instant;
+	public final fun copy-fr7XYUY (Ljava/lang/String;Lcom/kyuri/vault/entries/EntryType;Ljava/lang/String;Lcom/kyuri/vault/entries/EntrySubtitle;Lkotlin/time/Instant;Lkotlin/time/Instant;)Lcom/kyuri/vault/entries/EntrySummary;
+	public static synthetic fun copy-fr7XYUY$default (Lcom/kyuri/vault/entries/EntrySummary;Ljava/lang/String;Lcom/kyuri/vault/entries/EntryType;Ljava/lang/String;Lcom/kyuri/vault/entries/EntrySubtitle;Lkotlin/time/Instant;Lkotlin/time/Instant;ILjava/lang/Object;)Lcom/kyuri/vault/entries/EntrySummary;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCreatedAt ()Lkotlin/time/Instant;
+	public final fun getId-8XGQBHM ()Ljava/lang/String;
+	public final fun getName ()Ljava/lang/String;
+	public final fun getSubtitle ()Lcom/kyuri/vault/entries/EntrySubtitle;
+	public final fun getType ()Lcom/kyuri/vault/entries/EntryType;
+	public final fun getUpdatedAt ()Lkotlin/time/Instant;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/entries/EntryType : java/lang/Enum {
+	public static final field CARD Lcom/kyuri/vault/entries/EntryType;
+	public static final field LOGIN Lcom/kyuri/vault/entries/EntryType;
+	public static final field NOTE Lcom/kyuri/vault/entries/EntryType;
+	public static final field WIFI Lcom/kyuri/vault/entries/EntryType;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/kyuri/vault/entries/EntryType;
+	public static fun values ()[Lcom/kyuri/vault/entries/EntryType;
+}
+
+public final class com/kyuri/vault/entries/FieldError {
+	public fun <init> (Lcom/kyuri/vault/entries/DraftField;Lcom/kyuri/vault/entries/ValidationError;)V
+	public final fun component1 ()Lcom/kyuri/vault/entries/DraftField;
+	public final fun component2 ()Lcom/kyuri/vault/entries/ValidationError;
+	public final fun copy (Lcom/kyuri/vault/entries/DraftField;Lcom/kyuri/vault/entries/ValidationError;)Lcom/kyuri/vault/entries/FieldError;
+	public static synthetic fun copy$default (Lcom/kyuri/vault/entries/FieldError;Lcom/kyuri/vault/entries/DraftField;Lcom/kyuri/vault/entries/ValidationError;ILjava/lang/Object;)Lcom/kyuri/vault/entries/FieldError;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getError ()Lcom/kyuri/vault/entries/ValidationError;
+	public final fun getField ()Lcom/kyuri/vault/entries/DraftField;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/entries/FieldWarning {
+	public fun <init> (Lcom/kyuri/vault/entries/DraftField;Lcom/kyuri/vault/entries/ValidationWarning;)V
+	public final fun component1 ()Lcom/kyuri/vault/entries/DraftField;
+	public final fun component2 ()Lcom/kyuri/vault/entries/ValidationWarning;
+	public final fun copy (Lcom/kyuri/vault/entries/DraftField;Lcom/kyuri/vault/entries/ValidationWarning;)Lcom/kyuri/vault/entries/FieldWarning;
+	public static synthetic fun copy$default (Lcom/kyuri/vault/entries/FieldWarning;Lcom/kyuri/vault/entries/DraftField;Lcom/kyuri/vault/entries/ValidationWarning;ILjava/lang/Object;)Lcom/kyuri/vault/entries/FieldWarning;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getField ()Lcom/kyuri/vault/entries/DraftField;
+	public final fun getWarning ()Lcom/kyuri/vault/entries/ValidationWarning;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/entries/SecretField : java/lang/Enum {
+	public static final field CARD_CVV Lcom/kyuri/vault/entries/SecretField;
+	public static final field CARD_NUMBER Lcom/kyuri/vault/entries/SecretField;
+	public static final field LOGIN_PASSWORD Lcom/kyuri/vault/entries/SecretField;
+	public static final field NOTE_CONTENT Lcom/kyuri/vault/entries/SecretField;
+	public static final field WIFI_PASSWORD Lcom/kyuri/vault/entries/SecretField;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/kyuri/vault/entries/SecretField;
+	public static fun values ()[Lcom/kyuri/vault/entries/SecretField;
+}
+
+public final class com/kyuri/vault/entries/SecretRef {
+	public synthetic fun <init> (Ljava/lang/String;Lcom/kyuri/vault/entries/SecretField;Lkotlin/jvm/internal/DefaultConstructorMarker;)V
+	public final fun component1-8XGQBHM ()Ljava/lang/String;
+	public final fun component2 ()Lcom/kyuri/vault/entries/SecretField;
+	public final fun copy-o3EmU8o (Ljava/lang/String;Lcom/kyuri/vault/entries/SecretField;)Lcom/kyuri/vault/entries/SecretRef;
+	public static synthetic fun copy-o3EmU8o$default (Lcom/kyuri/vault/entries/SecretRef;Ljava/lang/String;Lcom/kyuri/vault/entries/SecretField;ILjava/lang/Object;)Lcom/kyuri/vault/entries/SecretRef;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getEntryId-8XGQBHM ()Ljava/lang/String;
+	public final fun getField ()Lcom/kyuri/vault/entries/SecretField;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/entries/ValidationError : java/lang/Enum {
+	public static final field CardNumberInvalid Lcom/kyuri/vault/entries/ValidationError;
+	public static final field ContentRequired Lcom/kyuri/vault/entries/ValidationError;
+	public static final field ContentTooLong Lcom/kyuri/vault/entries/ValidationError;
+	public static final field CvvInvalid Lcom/kyuri/vault/entries/ValidationError;
+	public static final field ExpiryInvalid Lcom/kyuri/vault/entries/ValidationError;
+	public static final field HolderRequired Lcom/kyuri/vault/entries/ValidationError;
+	public static final field InvalidCharacters Lcom/kyuri/vault/entries/ValidationError;
+	public static final field NameRequired Lcom/kyuri/vault/entries/ValidationError;
+	public static final field NameTooLong Lcom/kyuri/vault/entries/ValidationError;
+	public static final field PasswordRequired Lcom/kyuri/vault/entries/ValidationError;
+	public static final field PasswordTooLong Lcom/kyuri/vault/entries/ValidationError;
+	public static final field SecurityRequired Lcom/kyuri/vault/entries/ValidationError;
+	public static final field UsernameTooLong Lcom/kyuri/vault/entries/ValidationError;
+	public static final field WifiPasswordInvalid Lcom/kyuri/vault/entries/ValidationError;
+	public static final field WifiPasswordRequired Lcom/kyuri/vault/entries/ValidationError;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/kyuri/vault/entries/ValidationError;
+	public static fun values ()[Lcom/kyuri/vault/entries/ValidationError;
+}
+
+public final class com/kyuri/vault/entries/ValidationReport {
+	public fun <init> (Ljava/util/List;Ljava/util/List;)V
+	public final fun component1 ()Ljava/util/List;
+	public final fun component2 ()Ljava/util/List;
+	public final fun copy (Ljava/util/List;Ljava/util/List;)Lcom/kyuri/vault/entries/ValidationReport;
+	public static synthetic fun copy$default (Lcom/kyuri/vault/entries/ValidationReport;Ljava/util/List;Ljava/util/List;ILjava/lang/Object;)Lcom/kyuri/vault/entries/ValidationReport;
+	public fun equals (Ljava/lang/Object;)Z
+	public final fun getCanSave ()Z
+	public final fun getErrors ()Ljava/util/List;
+	public final fun getWarnings ()Ljava/util/List;
+	public fun hashCode ()I
+	public fun toString ()Ljava/lang/String;
+}
+
+public final class com/kyuri/vault/entries/ValidationWarning : java/lang/Enum {
+	public static final field CardExpired Lcom/kyuri/vault/entries/ValidationWarning;
+	public static final field WepObsolete Lcom/kyuri/vault/entries/ValidationWarning;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/kyuri/vault/entries/ValidationWarning;
+	public static fun values ()[Lcom/kyuri/vault/entries/ValidationWarning;
+}
+
+public final class com/kyuri/vault/entries/WifiSecurity : java/lang/Enum {
+	public static final field OPEN Lcom/kyuri/vault/entries/WifiSecurity;
+	public static final field WEP Lcom/kyuri/vault/entries/WifiSecurity;
+	public static final field WPA2 Lcom/kyuri/vault/entries/WifiSecurity;
+	public static final field WPA3 Lcom/kyuri/vault/entries/WifiSecurity;
+	public static fun getEntries ()Lkotlin/enums/EnumEntries;
+	public static fun valueOf (Ljava/lang/String;)Lcom/kyuri/vault/entries/WifiSecurity;
+	public static fun values ()[Lcom/kyuri/vault/entries/WifiSecurity;
 }
 
 public final class com/kyuri/vault/keypad/KeypadLayout {

@@ -5,8 +5,9 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
-import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.onFirst
 
 private const val MIN_TOUCH_TARGET_DP = 48f
 
@@ -14,6 +15,8 @@ private const val MIN_TOUCH_TARGET_DP = 48f
 internal fun SemanticsNode.accessibleLabel(): String? =
     config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull()
         ?: config.getOrNull(SemanticsProperties.Text)?.firstOrNull()?.text
+        // A text field that already holds text is announced by that text (its placeholder is not part of Text then).
+        ?: config.getOrNull(SemanticsProperties.EditableText)?.text
 
 /** Human readable identity of a node for failure messages: label, test tag and bounds. */
 private fun SemanticsNode.describe(): String {
@@ -38,7 +41,8 @@ internal fun ComposeContentTestRule.assertClickablesAreAccessible(requireClickab
     val nodes = onAllNodes(hasClickAction() or hasSetTextAction()).fetchSemanticsNodes()
     val failures = mutableListOf<String>()
     if (requireClickables && nodes.isEmpty()) failures += "Expected at least one interactive node"
-    val density = onRoot().fetchSemanticsNode().layoutInfo.density.density
+    // A dialog adds a second root; every root of a test shares the same density.
+    val density = onAllNodes(isRoot()).onFirst().fetchSemanticsNode().layoutInfo.density.density
     nodes.forEach { node ->
         if (node.accessibleLabel().isNullOrBlank()) {
             failures += "Interactive ${node.describe()} has no content description or text"

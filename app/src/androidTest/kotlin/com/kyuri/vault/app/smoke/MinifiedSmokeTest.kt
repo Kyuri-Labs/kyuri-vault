@@ -82,6 +82,55 @@ class MinifiedSmokeTest {
             "The vault screen did not appear after unlocking with the correct PIN",
             device.wait(Until.hasObject(By.res(TestTags.VAULT_SCREEN)), ARGON_TIMEOUT_MS),
         )
+
+        createLoginAndCheckDetail(device)
+    }
+
+    /** Design D10: create a Login, find it in the list, open it, and check that the password text is never shown. */
+    private fun createLoginAndCheckDetail(device: UiDevice) {
+        // A fresh vault is empty, and the empty state carries its own create button.
+        device.tapTag(TestTags.VAULT_EMPTY_CREATE)
+        assertTrue(
+            "The register screen did not appear",
+            device.wait(Until.hasObject(By.res(TestTags.ENTRY_CREATE_SCREEN)), TIMEOUT_MS),
+        )
+        device.tapTag(TestTags.ENTRY_FORM_TYPE_PREFIX + "LOGIN")
+        device.typeInto(TestTags.ENTRY_FORM_NAME, ENTRY_NAME)
+        device.typeInto(TestTags.ENTRY_FORM_PASSWORD, ENTRY_PASSWORD)
+        device.tapTag(TestTags.ENTRY_FORM_SAVE)
+
+        val item = device.waitForListItem(ENTRY_NAME)
+        item.click()
+        assertTrue(
+            "The detail screen did not appear",
+            device.wait(Until.hasObject(By.res(TestTags.ENTRY_DETAIL_SCREEN)), TIMEOUT_MS),
+        )
+        val name = device.wait(Until.findObject(By.res(TestTags.ENTRY_DETAIL_NAME)), TIMEOUT_MS)
+        assertNotNull("The detail does not show the name", name)
+        assertTrue("The detail name differs: '${name.allText()}'", name.allText().contains(ENTRY_NAME))
+
+        // The password is hidden: no node of the screen may carry it as text or description.
+        assertTrue(
+            "The password text is exposed on the detail screen",
+            device.findObjects(By.textContains(ENTRY_PASSWORD)).isEmpty() &&
+                device.findObjects(By.descContains(ENTRY_PASSWORD)).isEmpty() &&
+                device.findObjects(By.pkg(context.packageName)).none { it.allText().contains(ENTRY_PASSWORD) },
+        )
+    }
+
+    /** Focuses the field with [tag] and sets its text. */
+    private fun UiDevice.typeInto(tag: String, value: String) {
+        val field = wait(Until.findObject(By.res(tag).enabled(true)), TIMEOUT_MS)
+        assertNotNull("Field '$tag' not found", field)
+        field.click()
+        field.text = value
+    }
+
+    /** Waits for a list item whose text contains [name]; the list is refreshed after the save returns. */
+    private fun UiDevice.waitForListItem(name: String): UiObject2 {
+        val item = wait(Until.findObject(By.res(TestTags.VAULT_ITEM).hasDescendant(By.text(name))), ARGON_TIMEOUT_MS)
+        assertNotNull("The list item '$name' did not appear", item)
+        return item
     }
 
     /** Text of the node and its descendants: a merged Compose node may expose its text on a child. */
@@ -157,5 +206,7 @@ class MinifiedSmokeTest {
         /** Passes `validatePin`; 580214 would be rejected as COMMON. */
         const val CORRECT_PIN = "739206"
         const val WRONG_PIN = "739207"
+        const val ENTRY_NAME = "Smoke login"
+        const val ENTRY_PASSWORD = "smokesmokesmoke"
     }
 }

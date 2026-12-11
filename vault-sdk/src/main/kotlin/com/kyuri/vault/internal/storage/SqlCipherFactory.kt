@@ -88,9 +88,10 @@ internal class SqlCipherFactory(
         }
     }
 
-    private companion object {
+    internal companion object {
         private val libraryLoaded: Unit by lazy { System.loadLibrary("sqlcipher") }
 
+        /** Loads the native library once per process; every open path calls it before the first open. */
         fun loadLibraryOnce() = libraryLoaded
     }
 }

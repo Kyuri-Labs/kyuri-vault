@@ -42,12 +42,18 @@ The catalog below is the target API. The versioned dump is `vault-sdk/api/vault-
 | `VaultSession` (`unlockWithPin`, `lock`, `onUserInteraction`, `lockoutCountdown`), `UnlockResult` (`Success`, `WrongPin`, `LockedOut`, `VaultWiped`, `Failure`), `LockReason` in `com.kyuri.vault.session` | `create-and-unlock` | In code | No `UnlockResult.BiometricInvalidated` and no biometric members yet (biometrics are out of this change). `LockReason.TOO_MANY_ATTEMPTS` and `WIPED` are declared; this change does not lock with them. |
 | `VaultConfig` (without `clock`) | `engineering-standards-alignment` | In code | `data class`, structural equality; `VaultClock` is internal. |
 | `VaultSession.biometricUnlockRequest`, `ReAuthenticator.biometricRequest`, `SecuritySettings.biometricEnrollRequest` as `suspend` | `engineering-standards-alignment` | Planned (biometrics change) | Keystore work off the main thread. |
-| `ReAuthResult.LockedOut(remaining)`, `ReAuthResult.WrongPin.attemptsBeforeWipe`, `ReAuthResult.VaultWiped` | `engineering-standards-alignment` | Planned (re-authentication change) | The `UnlockResult` and `LockReason` counterparts are in code (see above). |
-| `PasswordGenerator.generatePassphrase` as `suspend` | `engineering-standards-alignment` | Planned | Word list loaded off the main thread. |
-| `EntryDraft` subtypes as regular classes | `engineering-standards-alignment` | Planned (change 4) | No `data class`: no `copy` aliasing secrets. |
+| `ReAuthResult.LockedOut(remaining)`, `ReAuthResult.WrongPin.attemptsBeforeWipe`, `ReAuthResult.VaultWiped` | `engineering-standards-alignment` | Planned (change 4b) | The `UnlockResult` and `LockReason` counterparts are in code (see above). |
+| `PasswordGenerator.generatePassphrase` as `suspend` | `engineering-standards-alignment` | Planned (change 4c) | Word list loaded off the main thread. |
+| `KyuriVault.entries`, `EntryRepository` (`observeSummaries`, `getDetail`, `validate`, `create`, `delete`) in `com.kyuri.vault.entries` | `entries-core` | In code (4a) | Members added to an interface only the SDK implements. `observeSummaries` returns `Flow<VaultResult<List<EntrySummary>>>` (user decision, 2026-12-10): `Success(emptyList())` while not `Unlocked`, `Failure(Storage(...))` when the database cannot be opened or read, and a new attempt on the next unlock. |
+| `ValidationError.InvalidCharacters` | `entries-core` | In code (4a) | A text field, secret or not, holds an unpaired surrogate (user decision, 2026-12-10). The error names the field only; encoding reports malformed text instead of replacing it. |
+| `EntryId`, `EntryType`, `WifiSecurity`, `EntryQuery`, `EntrySummary`, `EntrySubtitle` (`Username`, `CardLast4`, `Network`), `EntryDetail` (`Login`, `Card`, `Wifi`, `Note`), `SecretRef`, `SecretField`, `CardExpiry` | `entries-core` | In code (4a) | Instants are `kotlin.time.Instant`. Each `EntryDetail` subtype carries the common fields (`id`, `name`, `createdAt`, `updatedAt`) and `type` is derived. |
+| `EntryDraft` (`Login`, `Card`, `Wifi`, `Note`) as regular classes | `engineering-standards-alignment`, `entries-core` | In code (4a) | No `data class`: no `copy` aliasing secrets. `close()` closes the secrets, `toString()` prints no field. |
+| `ValidationReport` (`canSave`), `FieldError`, `FieldWarning`, `DraftField`, `ValidationError`, `ValidationWarning` | `entries-core` | In code (4a) | Rules in `oss-local-database.md` section 6. |
+| `EntryRepository.loadForEdit`, `EntryRepository.update` | `entries-core` | Planned (change 4b) | Need `AuthToken` and re-authentication; added later to the interface. |
 | `SecretValue` (with `length`, `useChars` not `inline`, `wrap`) | `engineering-standards-alignment` | In code | Thread-safe close; use after close throws. |
 | `VaultError.InsufficientMemory`, `VaultError.InvalidState` | `engineering-standards-alignment` | In code | |
-| `VaultResult`, `StorageProblem`, and the `VaultError` entries `Locked`, `AlreadyCreated`, `AuthTokenInvalid`, `PinMismatch`, `UnrecoverableNotAcknowledged`, `NotFound`, `KeyInvalidated`, `IntegrityFailure`, `Storage`, `BackupWrongPassword`, `BackupCorrupted`, `BackupUnsupportedVersion`, `ConfirmationMismatch` | `encryption-and-keys` | In code | `AuthRequired`, `Validation` and `ExportPassword` stay planned until their payload types exist. |
+| `VaultResult`, `StorageProblem`, and the `VaultError` entries `Locked`, `AlreadyCreated`, `AuthTokenInvalid`, `PinMismatch`, `UnrecoverableNotAcknowledged`, `NotFound`, `KeyInvalidated`, `IntegrityFailure`, `Storage`, `BackupWrongPassword`, `BackupCorrupted`, `BackupUnsupportedVersion`, `ConfirmationMismatch` | `encryption-and-keys` | In code | `AuthRequired` and `ExportPassword` stay planned until their payload types exist. |
+| `VaultError.Validation(report: ValidationReport)` | `entries-core` | In code (4a) | Returned by `entries.create` when the draft has errors. |
 | `VaultError.WeakPin(reason: TrivialPinReason?)` | `create-and-unlock` | In code | Returned by `setup.create`: `reason` is a `TrivialPinReason` when the PIN is trivial and `null` when it is incomplete. The catalog listed it as planned until its payload type existed. |
 | `SecurityPolicy`, `KdfParams`, `AutoLockTimeout`, `ClipboardTimeout` | `encryption-and-keys` | In code | Validated in `init`; `MINIMUMS` equals `DEFAULT`. |
 | `PinnedHttpClientFactory`, `CertificatePins` | `engineering-standards-alignment` | Removed from the public API | Internal; tested with MockWebServer inside the SDK. |
@@ -333,13 +339,19 @@ public enum class AuthPurpose {
 ```kotlin
 public interface EntryRepository {
     /**
-     * Does not decrypt secrets: uses only plaintext columns (RNF-19). Emits an empty list and stops reading
-     * the database while the vault is not `Unlocked`; emits the list again after unlocking.
+     * Emits `Success(list)` of the entries that match the query, newest change first, again on every change, or
+     * `Failure(Storage(...))` when the database cannot be opened or read (never an empty list in its place); after
+     * a failure the flow ends and the next unlock starts a new attempt.
+     *
+     * Does not decrypt secrets: uses only plaintext columns (RNF-19). While the vault is not `Unlocked` it emits
+     * `Success(emptyList())`, which is not an error, and stops reading the database; it emits the list again
+     * after unlocking.
      */
-    public fun observeSummaries(query: EntryQuery = EntryQuery()): Flow<List<EntrySummary>>
+    public fun observeSummaries(query: EntryQuery = EntryQuery()): Flow<VaultResult<List<EntrySummary>>>
     public suspend fun getDetail(id: EntryId): VaultResult<EntryDetail>
     public fun validate(draft: EntryDraft): ValidationReport
     public suspend fun create(draft: EntryDraft): VaultResult<EntryId>
+    // Planned (change 4b), not in code yet:
     public suspend fun loadForEdit(id: EntryId, token: AuthToken): VaultResult<EntryDraft>
     public suspend fun update(id: EntryId, draft: EntryDraft): VaultResult<Unit>
     public suspend fun delete(id: EntryId): VaultResult<Unit>
@@ -350,14 +362,20 @@ public interface EntryRepository {
 public enum class EntryType { LOGIN, CARD, WIFI, NOTE }
 public enum class WifiSecurity { WPA3, WPA2, WEP, OPEN }
 
+public sealed interface EntrySubtitle {
+    public data class Username(val value: String) : EntrySubtitle
+    public data class CardLast4(val last4: String) : EntrySubtitle   // exactly 4 digits, never more of the number
+    public data class Network(val security: WifiSecurity) : EntrySubtitle
+}
+
 public data class EntryQuery(val text: String = "", val type: EntryType? = null)
 
 public data class EntrySummary(
     val id: EntryId,
     val type: EntryType,
     val name: String,
-    /** Username, `•••• 1234`, network security or `null` for notes. */
-    val subtitle: String?,
+    /** `null` for notes and for logins without a username. The app localizes and formats it. */
+    val subtitle: EntrySubtitle?,
     val createdAt: Instant,
     val updatedAt: Instant,
 )
@@ -369,13 +387,15 @@ public sealed interface EntryDetail {
     public val createdAt: Instant
     public val updatedAt: Instant
 
-    public data class Login(/* common */ val username: String?, val password: SecretRef) : EntryDetail
+    // Each subtype also takes the four common properties (`id`, `name`, `createdAt`, `updatedAt`) as its first
+    // constructor parameters and derives `type`. Only the specific ones are listed.
+    public data class Login(val username: String?, val password: SecretRef) : EntryDetail
     public data class Card(
-        /* common */ val holder: String, val last4: String, val expiry: CardExpiry,
+        val holder: String, val last4: String, val expiry: CardExpiry,
         val isExpired: Boolean, val number: SecretRef, val cvv: SecretRef,
     ) : EntryDetail
-    public data class Wifi(/* common */ val security: WifiSecurity, val password: SecretRef?) : EntryDetail
-    public data class Note(/* common; name = title */ val content: SecretRef) : EntryDetail
+    public data class Wifi(val security: WifiSecurity, val password: SecretRef?) : EntryDetail
+    public data class Note(/* name = title */ val content: SecretRef) : EntryDetail
 }
 
 /** Reference to a secret without its value. */
@@ -418,6 +438,8 @@ public enum class ValidationError {
     NameRequired, NameTooLong, UsernameTooLong, PasswordRequired, PasswordTooLong, HolderRequired,
     CardNumberInvalid, ExpiryInvalid, CvvInvalid, SecurityRequired, WifiPasswordRequired,
     WifiPasswordInvalid, ContentRequired, ContentTooLong,
+    /** An unpaired surrogate in a text field, secret or not; names the field only. */
+    InvalidCharacters,
 }
 
 public enum class ValidationWarning { CardExpired, WepObsolete }
@@ -642,7 +664,7 @@ They are not API. They are listed to know where each rule lives.
 | `crypto` | Built: `Argon2Kdf` (Argon2id, one at a time), `Hkdf` (RFC 5869), `AesGcm`, `FieldCipher` (AES-256-GCM, AAD `entry_id:column:ver`), `VaultKeyWrapper`, `KeyHierarchy`. There is no calibrator: the policy KDF parameters are recorded as they are. |
 | `keystore` | Built: `DeviceSecretKey` (`kyuri_vault_pin_v1`), `KeystoreHmacKey` (the HMAC key pattern behind both `kyuri_vault_pin_v1` and `kyuri_vault_attempts_v1`). Planned: `BiometricWrapKey` (`kyuri_vault_wrap_v1`), `KeyStorageInspector` |
 | `keys` | Built: `VaultKeyHolder` (VK in memory, zeroed on lock), `KeysFileCodec` (binary format of `vault.keys`), `KeysFileStore` (`AtomicFile` plus `vault.keys.prev`), `AttemptsMac` |
-| `storage` | Built: `SqlCipherFactory`, `RawDatabaseKey`. Planned: `VaultDatabase`, DAOs and Room entities (section 8 of the database document) |
+| `storage` | Built: `SqlCipherFactory`, `RawDatabaseKey`. Built: `VaultDatabase` (version 1, no DAOs yet), the five Room entities and `buildVaultDatabase` (section 8 of the database document; Room runs its queries on `VaultDispatchers.io`). Planned: DAOs, `SessionStorage` |
 | `policy` | `PolicyEnforcer`, `AttemptCounter`, `LockoutCalculator`, `TrivialPinRules`, `IdleTimer` |
 | `keypad` | `ShuffledLayoutFactory` (Fisher–Yates with `SecureRandom`) |
 | `generator` | `CharsetSampler` (no modulo bias), `EffWordList`, `EntropyEstimator` |
@@ -659,7 +681,7 @@ Threads used by the internal components (`kotlin-coroutines` skill):
 |---|---|
 | Argon2id, AES-GCM over many fields, HKDF, password and passphrase generation, strength | `default` |
 | `vault.keys`, Keystore (key generation, `Cipher.init`, HMAC), SAF streams, EFF word list | `io` |
-| Room DAOs | Room's own executor |
+| Room DAOs | `io`, through `setQueryCoroutineContext(dispatchers.io)` |
 | `ClipboardManager`, `ProcessLifecycleOwner` registration | Main |
 
 Scopes:
@@ -692,7 +714,7 @@ Scopes:
 | Test | Type | Verifies |
 |---|---|---|
 | Public surface | Build | `checkKotlinAbi` (ABI validation built into the Kotlin Gradle plugin) detects any change in the API. |
-| No type leaks | Unit | No public signature exposes `ByteArray`, `SecretKey`, Room entities, `Cipher`, OkHttp, SQLCipher or argon2kt types. Implemented as a scan of the ABI dump `vault-sdk/api/vault-sdk.api` for `[B`, `java/security/`, `javax/crypto/`, `argon2kt`, `net/zetetic` and `androidx/sqlite`. |
+| No type leaks | Unit | No public signature exposes `ByteArray`, `SecretKey`, Room entities, `Cipher`, OkHttp, SQLCipher or argon2kt types. Implemented as a scan of the ABI dump `vault-sdk/api/vault-sdk.api` for `[B`, `java/security/`, `javax/crypto/`, `argon2kt`, `net/zetetic`, `androidx/sqlite`, `androidx/room` and `com/kyuri/vault/internal`. |
 | No replaceable security dependencies | Unit | No public signature accepts or exposes a clock, a coroutine dispatcher or a random number generator. |
 | Single instance | Unit | Two `KyuriVault.create` calls return the same instance. |
 | Initial state | Unit and instrumented | `state` starts as `Initializing` and settles to `NotCreated` on a fresh install; `create` triggers no StrictMode violation. |
@@ -701,4 +723,5 @@ Scopes:
 | Single-use token | Unit | Using an `AuthToken` twice, expired or for another purpose returns `AuthTokenInvalid`. |
 | Lock clears memory | Instrumented | After `lock()`, open `RevealedSecret` and `PinInput` instances are zeroed. |
 | Minimum policy | Unit | `SecurityPolicy` with values below `MINIMUMS` throws `IllegalArgumentException`. |
-| Safe `toString()` | Unit | `SecretValue`, `PinInput` and `AuthToken` do not print their content. |
+| Safe `toString()` | Unit | `SecretValue`, `PinInput`, `AuthToken` and every `EntryDraft` subtype do not print their content. |
+| Entries contract | Unit | Exhaustive `when` over `EntryDetail` and `EntryDraft`; closing a draft closes its secrets; `ValidationReport.canSave` ignores warnings; `VaultError.Validation` wraps its report. |

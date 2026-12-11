@@ -5,6 +5,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.kyuri.vault.VaultState
+import com.kyuri.vault.app.messages.UserMessages
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.StateFlow
@@ -18,10 +19,15 @@ import kotlinx.coroutines.launch
  * entries' ViewModels). A change inside the same top-level state, such as `Locked` with a new
  * lockout, leaves the stack alone. In-flow navigation goes through [navigate] and [back]; screens
  * never mutate the stack.
+ *
+ * A pending [UserMessages] notice is dropped whenever the vault is not `Unlocked`. This is the one place that already
+ * reacts to every state change and has a scope that its owner cancels, whereas the holder is a singleton with no
+ * scope of its own; the notice belongs to an unlocked session, so it must not outlive it.
  */
 @HiltViewModel
 internal class RootViewModel @Inject constructor(
     vaultState: @JvmSuppressWildcards StateFlow<VaultState>,
+    private val userMessages: UserMessages,
 ) : ViewModel() {
     private val stack = mutableStateListOf<AppKey>()
 
@@ -60,6 +66,7 @@ internal class RootViewModel @Inject constructor(
     }
 
     private fun onVaultState(state: VaultState) {
+        if (state !is VaultState.Unlocked) userMessages.clear()
         val root = rootKeyFor(state)
         if (root == currentRoot) return
         currentRoot = root

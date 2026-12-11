@@ -5,7 +5,9 @@ import com.kyuri.vault.internal.keys.AttemptsMac
 import com.kyuri.vault.internal.keys.KeysRecordHolder
 import com.kyuri.vault.internal.keys.sampleRecord
 import com.kyuri.vault.internal.storage.VaultFiles
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -13,6 +15,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 import java.io.File
@@ -121,5 +124,38 @@ class VaultEraserTest {
 
             assertEquals(listOf("keys.delete", "pin.delete", "attempts.delete"), fx.events)
             assertFalse(fx.anyDatabaseFile)
+        }
+
+    @Test
+    fun `waits for the storage close after the keys file and before it deletes the database files`() =
+        runTest {
+            val fx = fixture()
+            fx.createDatabaseFiles()
+            val closed = CompletableDeferred<Unit>()
+            val eraser =
+                VaultEraser(
+                    fx.keys,
+                    VaultFiles(fx.databaseFile, fx.dispatchers),
+                    fx.pinKey,
+                    fx.attemptsKey,
+                    KeysRecordHolder(fx.keys, AttemptsMac(fx.attemptsKey)),
+                    awaitStorageClosed = {
+                        fx.events += "storage.await"
+                        closed.await()
+                    },
+                )
+
+            val erase = async { eraser.erase() }
+            runCurrent()
+
+            assertTrue(fx.anyDatabaseFile, "the database stays while the storage is open")
+            assertEquals(listOf("keys.delete", "storage.await"), fx.events)
+
+            closed.complete(Unit)
+            runCurrent()
+
+            assertEquals(VaultResult.Success(Unit), erase.await())
+            assertFalse(fx.anyDatabaseFile)
+            assertEquals(listOf("keys.delete", "storage.await", "pin.delete", "attempts.delete"), fx.events)
         }
 }
