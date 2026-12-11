@@ -152,7 +152,12 @@ class EntryFormScreenTest {
         composeRule.onNodeWithTag(tag).performScrollTo().performTextInput(text)
     }
 
-    private fun tile(type: EntryType) = tag(TestTags.ENTRY_FORM_TYPE_PREFIX + type.name)
+    /** Checks a text of the scrolling form body; on a small screen it can sit below the fold. */
+    private fun assertShownAfterScroll(@StringRes text: Int) {
+        composeRule.onNodeWithText(string(text)).performScrollTo().assertIsDisplayed()
+    }
+
+    private fun tile(type: EntryType) = tag(TestTags.ENTRY_FORM_TYPE_PREFIX + type.name).performScrollTo()
 
     private fun fillValidLogin() {
         type(TestTags.ENTRY_FORM_NAME, "Banco")
@@ -308,11 +313,11 @@ class EntryFormScreenTest {
     fun anOpenNetworkHidesThePasswordField() {
         setForm()
         tile(EntryType.WIFI).performClick()
-        tag(TestTags.ENTRY_FORM_SECURITY_PREFIX + WifiSecurity.WPA2.name).performClick()
+        tag(TestTags.ENTRY_FORM_SECURITY_PREFIX + WifiSecurity.WPA2.name).performScrollTo().performClick()
         tag(TestTags.ENTRY_FORM_WIFI_PASSWORD).assertIsDisplayed()
         type(TestTags.ENTRY_FORM_WIFI_PASSWORD, "12345678")
 
-        tag(TestTags.ENTRY_FORM_SECURITY_PREFIX + WifiSecurity.OPEN.name).performClick()
+        tag(TestTags.ENTRY_FORM_SECURITY_PREFIX + WifiSecurity.OPEN.name).performScrollTo().performClick()
 
         tag(TestTags.ENTRY_FORM_WIFI_PASSWORD).assertDoesNotExist()
         tag(TestTags.ENTRY_FORM_SECURITY_PREFIX + WifiSecurity.OPEN.name).assertIsSelected()
@@ -326,13 +331,13 @@ class EntryFormScreenTest {
         tile(EntryType.WIFI).performClick()
         type(TestTags.ENTRY_FORM_NAME, "Casa")
 
-        composeRule.onNodeWithText(string(R.string.entry_form_error_security_required)).assertIsDisplayed()
+        assertShownAfterScroll(R.string.entry_form_error_security_required)
         tag(TestTags.ENTRY_FORM_SAVE).assertIsNotEnabled()
 
-        tag(TestTags.ENTRY_FORM_SECURITY_PREFIX + WifiSecurity.WEP.name).performClick()
+        tag(TestTags.ENTRY_FORM_SECURITY_PREFIX + WifiSecurity.WEP.name).performScrollTo().performClick()
         type(TestTags.ENTRY_FORM_WIFI_PASSWORD, "12345")
 
-        composeRule.onNodeWithText(string(R.string.entry_form_warning_wep_obsolete)).assertIsDisplayed()
+        assertShownAfterScroll(R.string.entry_form_warning_wep_obsolete)
         tag(TestTags.ENTRY_FORM_SAVE).assertIsEnabled()
         composeRule.assertClickablesAreAccessible()
     }
@@ -350,7 +355,7 @@ class EntryFormScreenTest {
         type(TestTags.ENTRY_FORM_NAME, "Visa")
         type(TestTags.ENTRY_FORM_HOLDER, "ANA")
 
-        composeRule.onNodeWithText(string(R.string.entry_form_warning_card_expired)).assertIsDisplayed()
+        assertShownAfterScroll(R.string.entry_form_warning_card_expired)
         tag(TestTags.ENTRY_FORM_SAVE).assertIsEnabled()
     }
 

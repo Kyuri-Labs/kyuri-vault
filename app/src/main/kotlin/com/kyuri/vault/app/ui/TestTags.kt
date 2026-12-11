@@ -23,6 +23,7 @@ internal object TestTags {
     const val VAULT_CLEAR_FILTERS = "vault_clear_filters"
     const val VAULT_READ_FAILED = "vault_read_failed"
     const val VAULT_FILTERS = "vault_filters"
+    const val VAULT_LIST = "vault_list"
     const val VAULT_ITEM = "vault_item"
     const val ENTRY_CREATE_SCREEN = "entry_create_screen"
     const val ENTRY_DETAIL_SCREEN = "entry_detail_screen"

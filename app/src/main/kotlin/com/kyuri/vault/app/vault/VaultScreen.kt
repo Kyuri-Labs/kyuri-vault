@@ -151,7 +151,7 @@ private fun VaultBody(state: VaultUiState, actions: VaultActions) {
         VaultContent.NoResults -> VaultNoResultsState(state.searchText, actions.onClearFilters)
         VaultContent.ReadFailed -> VaultReadFailedState()
         is VaultContent.Entries -> LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().testTag(TestTags.VAULT_LIST),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             items(items = content.items, key = { it.id.value }) { VaultListItem(it, actions.onOpen) }

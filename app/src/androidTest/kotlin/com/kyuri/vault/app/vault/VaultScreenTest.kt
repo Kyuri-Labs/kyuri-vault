@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
@@ -299,12 +300,13 @@ class VaultScreenTest {
             summary("7", EntryType.WIFI, "Oficina", EntrySubtitle.Network(WifiSecurity.WPA2)),
         )
 
-        composeRule.onNodeWithText("ana").assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.vault_subtitle_card, "4417")).assertIsDisplayed()
-        composeRule.onNodeWithText("WPA3").assertIsDisplayed()
-        composeRule.onNodeWithText("WPA2").assertIsDisplayed()
-        composeRule.onNodeWithText("WEP").assertIsDisplayed()
-        composeRule.onNodeWithText(string(R.string.vault_subtitle_wifi_open)).assertIsDisplayed()
+        listOf("ana", string(R.string.vault_subtitle_card, "4417"), "WPA3", "WPA2", "WEP")
+            .plus(string(R.string.vault_subtitle_wifi_open))
+            .forEach { text ->
+                // Seven rows do not fit on a small screen: bring each one into view before checking it.
+                composeRule.onNodeWithTag(TestTags.VAULT_LIST).performScrollToNode(hasText(text))
+                composeRule.onNodeWithText(text).assertIsDisplayed()
+            }
         val loginLabel = hasText(string(R.string.entry_type_login)) and hasAnyAncestor(hasTestTag(TestTags.VAULT_ITEM))
         composeRule.onAllNodes(loginLabel, useUnmergedTree = true).assertCountEquals(1)
         composeRule.assertClickablesAreAccessible()
