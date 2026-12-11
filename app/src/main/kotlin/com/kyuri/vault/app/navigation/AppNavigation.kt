@@ -10,6 +10,8 @@ import androidx.navigation3.ui.NavDisplay
 import com.kyuri.vault.app.create.CreatePinEntryRoute
 import com.kyuri.vault.app.create.CreateStep
 import com.kyuri.vault.app.create.CreateWarningRoute
+import com.kyuri.vault.app.detail.EntryDetailRoute
+import com.kyuri.vault.app.register.EntryFormRoute
 import com.kyuri.vault.app.splash.SplashScreen
 import com.kyuri.vault.app.unlock.UnlockRoute
 import com.kyuri.vault.app.unrecoverable.RestorePendingRoute
@@ -43,7 +45,14 @@ internal fun AppNavigation(modifier: Modifier = Modifier, viewModel: RootViewMod
                 CreateWarningRoute(onNavigate = viewModel::navigate, onBack = viewModel::back)
             }
             entry<Unlock> { UnlockRoute() }
-            entry<Vault> { VaultRoute() }
+            entry<Vault> {
+                VaultRoute(
+                    onCreate = { viewModel.navigate(EntryCreate) },
+                    onOpen = { id -> viewModel.navigate(EntryDetail(id.value)) },
+                )
+            }
+            entry<EntryCreate> { EntryFormRoute(onBack = viewModel::back) }
+            entry<EntryDetail> { key -> EntryDetailRoute(entryId = key.id, onBack = viewModel::back) }
             entry<Unrecoverable> { UnrecoverableRoute(onNavigate = viewModel::navigate) }
             entry<UnrecoverableErase> { UnrecoverableEraseRoute(onBack = viewModel::back) }
             entry<RestorePending> { RestorePendingRoute(onBack = viewModel::back) }

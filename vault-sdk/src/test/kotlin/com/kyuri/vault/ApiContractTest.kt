@@ -20,6 +20,8 @@ class ApiContractTest {
             "argon2kt" to "argon2kt types",
             "net/zetetic" to "SQLCipher types",
             "androidx/sqlite" to "androidx.sqlite types",
+            "androidx/room" to "Room types",
+            "com/kyuri/vault/internal" to "internal SDK types (Room entities, DAOs and generated classes)",
         )
 
     @Test
@@ -30,6 +32,12 @@ class ApiContractTest {
         assertTrue("com/kyuri/vault/secrets/SecretValue" in text)
         listOf("setup/VaultSetup", "keypad/PinKeypad", "keypad/PinInput", "session/VaultSession")
             .forEach { assertTrue("com/kyuri/vault/$it" in text, "$it missing from the dump") }
+        // Change entries-core: the public entries API.
+        listOf(
+            "entries/EntryRepository", "entries/EntryId", "entries/EntryDraft\$Login", "entries/EntryDraft\$Card",
+            "entries/EntryDraft\$Wifi", "entries/EntryDraft\$Note", "entries/EntryDetail\$Card", "entries/SecretRef",
+            "entries/ValidationReport", "VaultError\$Validation",
+        ).forEach { assertTrue("com/kyuri/vault/$it" in text, "$it missing from the dump") }
     }
 
     @Test

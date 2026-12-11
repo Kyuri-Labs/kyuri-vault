@@ -7,6 +7,7 @@ import com.kyuri.vault.VaultConfig
 import com.kyuri.vault.VaultError
 import com.kyuri.vault.VaultResult
 import com.kyuri.vault.VaultState
+import com.kyuri.vault.entries.EntryRepository
 import com.kyuri.vault.internal.concurrency.VaultClock
 import com.kyuri.vault.internal.concurrency.VaultDispatchers
 import com.kyuri.vault.internal.crypto.Argon2Kdf
@@ -21,6 +22,9 @@ import com.kyuri.vault.internal.lifecycle.ProcessAppLifecycle
 import com.kyuri.vault.internal.keystore.KeystoreHmacKey
 import com.kyuri.vault.internal.lockout.LockoutTimer
 import com.kyuri.vault.internal.state.VaultStateMachine
+import com.kyuri.vault.internal.storage.DatabaseOpener
+import com.kyuri.vault.internal.storage.RoomDatabaseOpener
+import com.kyuri.vault.internal.storage.SessionStorage
 import com.kyuri.vault.internal.storage.VaultFiles
 import com.kyuri.vault.keypad.PinKeypad
 import com.kyuri.vault.session.VaultSession
@@ -75,7 +79,19 @@ internal class DefaultKyuriVault(
     override val state: StateFlow<VaultState> = stateMachine.state
 
     /** The running session and its epoch (design D7); creation starts the first one. */
-    internal val sessions = SessionHost(vaultScope)
+    internal val sessions =
+        SessionHost(vaultScope) { job, keyHolder ->
+            SessionStorage(
+                sessionJob = job,
+                keyHolder = keyHolder,
+                // `Unlocked` implies the runtime exists; the lambdas run on the first entry operation of the session.
+                hierarchy = { runtime.setup.hierarchy },
+                opener = { rawKey -> runtime.databaseOpener.open(rawKey) },
+                scope = vaultScope,
+                dispatchers = dispatchers,
+                clock = clock,
+            )
+        }
 
     override val setup: VaultSetup =
         DefaultVaultSetup(
@@ -127,6 +143,8 @@ internal class DefaultKyuriVault(
             autoLock = autoLock,
             components = { runtime.setup },
         )
+
+    override val entries: EntryRepository = DefaultEntryRepository(sessions, state, dispatchers, clock)
 
     init {
         sessions.onStarted = autoLock::watch
@@ -209,7 +227,15 @@ internal class DefaultKyuriVault(
         val device = resources()
         val attemptsMac = AttemptsMac(device.attemptsKey)
         val holder = KeysRecordHolder(device.keys, attemptsMac)
-        val eraser = VaultEraser(device.keys, device.databaseFiles, device.pinKey, device.attemptsKey, holder)
+        val eraser =
+            VaultEraser(
+                device.keys,
+                device.databaseFiles,
+                device.pinKey,
+                device.attemptsKey,
+                holder,
+                awaitStorageClosed = sessions::awaitStorageClosed,
+            )
         val loader =
             VaultLoader(
                 keys = device.keys,
@@ -233,7 +259,7 @@ internal class DefaultKyuriVault(
             hierarchy = device.hierarchy,
             wrapper = device.wrapper,
         )
-        return Runtime(holder, eraser, loader, setup)
+        return Runtime(holder, eraser, loader, setup, device.databaseOpener)
     }
 
     private class Runtime(
@@ -241,6 +267,7 @@ internal class DefaultKyuriVault(
         val eraser: VaultEraser,
         val loader: VaultLoader,
         val setup: SetupComponents,
+        val databaseOpener: DatabaseOpener,
     )
 
     internal companion object {
@@ -270,6 +297,11 @@ internal class DefaultKyuriVault(
                             dispatchers = dispatchers,
                         ),
                         hierarchy = KeyHierarchy(Argon2Kdf(dispatchers), pinKey),
+                        databaseOpener = RoomDatabaseOpener(
+                            context = applicationContext,
+                            file = applicationContext.getDatabasePath(config.databaseName),
+                            dispatchers = dispatchers,
+                        ),
                     )
                 },
             )

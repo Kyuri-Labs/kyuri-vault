@@ -15,7 +15,7 @@ import kotlinx.coroutines.withContext
  * Destroys the vault on this device, in the order of design D9 so that an interruption always leaves something the
  * next start recognises as a leftover (design D8, step 1):
  * 1. `vault.keys` and its recovery copy;
- * 2. the database file and its `-wal` and `-shm` siblings;
+ * 2. the database file and its `-wal` and `-shm` siblings, once the database of the last session is closed;
  * 3. both Keystore keys.
  *
  * It runs under [NonCancellable]: once started it is not cancelled half way. Every step runs even if an earlier one
@@ -30,6 +30,7 @@ internal class VaultEraser(
     private val pinKey: KeystoreKey,
     private val attemptsKey: KeystoreKey,
     private val holder: KeysRecordHolder,
+    private val awaitStorageClosed: suspend () -> Unit = {},
 ) {
     /** `Success` when everything is gone, otherwise the first `Failure(Storage(IO))` or Keystore failure. */
     suspend fun erase(): VaultResult<Unit> =
@@ -38,7 +39,11 @@ internal class VaultEraser(
             val results =
                 listOf(
                     step { keys.delete() },
-                    step { files.deleteDatabase() },
+                    // An open database is never deleted: wait for the close of the last session (design D2).
+                    step {
+                        awaitStorageClosed()
+                        files.deleteDatabase()
+                    },
                     step { pinKey.delete() },
                     step { attemptsKey.delete() },
                 )

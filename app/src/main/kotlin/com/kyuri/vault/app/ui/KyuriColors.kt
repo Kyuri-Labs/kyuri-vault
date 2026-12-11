@@ -22,8 +22,17 @@ internal object KyuriColors {
     /** Destructive actions. White text on it: 4.63:1. It is not used as text on [Background] (4.18:1). */
     val Destructive = Color(0xFFDB3333)
 
+    /** Border and text of the outlined "Eliminar" button (design `#2F7A2A`). 4.81:1 on [Background]. */
+    val DeleteOutline = Color(0xFF2F7A2A)
+
     /** Secondary text: black at 80 %, 11.76:1 on [Background]. */
     val SecondaryText = Color(0xCC000000)
+
+    /**
+     * Placeholder text on a white field. The design's `#9D9D9D` is 2.7:1 on white, so this is the closest grey that
+     * passes: 4.61:1 on white.
+     */
+    val HintText = Color(0xFF757575)
 
     /** Opacity of a disabled keypad and its dots. Disabled content is exempt from the contrast minimum. */
     const val DISABLED_ALPHA = 0.35f

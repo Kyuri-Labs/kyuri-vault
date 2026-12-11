@@ -12,6 +12,24 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  # The ONE list of Gradle tasks that resolves every configuration and plugin the jobs below use
+  # (design D11 of entries-core). The failure message prints it as the regeneration commands. When
+  # a job below gets a new Gradle task, add it here too.
+  #   - Run 1 (no flag) mirrors the plain jobs and the connectedDebugAndroidTest run. The connected
+  #     tasks resolve configurations that only exist once a device is attached (for example the test
+  #     runtime classpath), so regenerating needs an emulator or device. Without one they fail with
+  #     "No connected devices!" and the file comes out incomplete.
+  #   - Run 2 (-Pkyuri.minifiedTests=true) mirrors the minified qa test run. The flag switches the
+  #     app's test build type to qa, so it must not be mixed into run 1. The qa build is packaged
+  #     with packageQa* because checkNoQaPublication forbids assemble*Qa* in workflow files.
+  VERIFICATION_TASKS: >-
+    assembleDebug assembleRelease assembleDebugAndroidTest connectedDebugAndroidTest
+    testDebugUnitTest lint detektMain detektTest checkForbiddenDependencies checkR8TestRules
+    checkNoQaPublication checkNoInternetPermission checkKotlinAbi vaultSdkCoverageVerification
+  VERIFICATION_TASKS_MINIFIED: >-
+    -Pkyuri.minifiedTests=true :app:packageQa :app:packageQaAndroidTest :app:connectedQaAndroidTest
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -24,7 +42,10 @@ jobs:
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - name: Assemble
         # Release is minified with R8 and left unsigned (signing is a later change).
-        run: ./gradlew assembleDebug assembleRelease
+        run: sh .github/scripts/gradle-logged.sh build.log assembleDebug assembleRelease
+      - name: Dependency verification help
+        if: failure()
+        run: sh .github/scripts/dependency-verification-help.sh build.log
   test:
     runs-on: ubuntu-latest
     steps:
@@ -35,7 +56,10 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - name: Unit tests
-        run: ./gradlew testDebugUnitTest
+        run: sh .github/scripts/gradle-logged.sh build.log testDebugUnitTest
+      - name: Dependency verification help
+        if: failure()
+        run: sh .github/scripts/dependency-verification-help.sh build.log
   lint:
     runs-on: ubuntu-latest
     steps:
@@ -46,9 +70,12 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - name: Lint, detekt (type resolution) and dependency guard
-        run: ./gradlew lint detektMain detektTest checkForbiddenDependencies checkR8TestRules checkNoQaPublication
+        run: sh .github/scripts/gradle-logged.sh build.log lint detektMain detektTest checkForbiddenDependencies checkR8TestRules checkNoQaPublication
       - name: No INTERNET permission
-        run: ./gradlew checkNoInternetPermission
+        run: sh .github/scripts/gradle-logged.sh build.log checkNoInternetPermission
+      - name: Dependency verification help
+        if: failure()
+        run: sh .github/scripts/dependency-verification-help.sh build.log
   api-check:
     runs-on: ubuntu-latest
     steps:
@@ -59,7 +86,10 @@ jobs:
           java-version: "17"
       - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - name: Public API check
-        run: ./gradlew checkKotlinAbi
+        run: sh .github/scripts/gradle-logged.sh build.log checkKotlinAbi
+      - name: Dependency verification help
+        if: failure()
+        run: sh .github/scripts/dependency-verification-help.sh build.log
   secrets:
     runs-on: ubuntu-latest
     steps:
@@ -147,8 +177,8 @@ jobs:
           emulator-boot-timeout: 900
           script: |
             touch "$RUNNER_TEMP/tests-started"
-            ./gradlew connectedDebugAndroidTest || { adb logcat -d > "$RUNNER_TEMP/logcat.txt"; exit 1; }
-            ./gradlew :app:connectedQaAndroidTest -Pkyuri.minifiedTests=true || { adb logcat -d > "$RUNNER_TEMP/logcat.txt"; exit 1; }
+            sh .github/scripts/gradle-logged.sh build.log connectedDebugAndroidTest || { adb logcat -d > "$RUNNER_TEMP/logcat.txt"; exit 1; }
+            sh .github/scripts/gradle-logged.sh build.log :app:connectedQaAndroidTest -Pkyuri.minifiedTests=true || { adb logcat -d > "$RUNNER_TEMP/logcat.txt"; exit 1; }
       - name: Check whether tests started
         id: marker
         if: steps.attempt1.outcome == 'failure'
@@ -173,8 +203,8 @@ jobs:
           emulator-boot-timeout: 900
           script: |
             touch "$RUNNER_TEMP/tests-started"
-            ./gradlew connectedDebugAndroidTest || { adb logcat -d > "$RUNNER_TEMP/logcat.txt"; exit 1; }
-            ./gradlew :app:connectedQaAndroidTest -Pkyuri.minifiedTests=true || { adb logcat -d > "$RUNNER_TEMP/logcat.txt"; exit 1; }
+            sh .github/scripts/gradle-logged.sh build.log connectedDebugAndroidTest || { adb logcat -d > "$RUNNER_TEMP/logcat.txt"; exit 1; }
+            sh .github/scripts/gradle-logged.sh build.log :app:connectedQaAndroidTest -Pkyuri.minifiedTests=true || { adb logcat -d > "$RUNNER_TEMP/logcat.txt"; exit 1; }
       # When an attempt fails, keep the per-test results of every module and the device logcat, so
       # the failing test and its stack trace can be read without re-running (the Gradle log only
       # names the module).
@@ -201,7 +231,10 @@ jobs:
       # after an emulator failure before any test started); the task fails if the .ec is missing.
       - name: SDK coverage gate (line coverage >= 80 %, API 36 only)
         if: matrix.api-level == 36 && (steps.attempt1.outcome == 'success' || steps.attempt2.outcome == 'success')
-        run: ./gradlew :vault-sdk:testDebugUnitTest vaultSdkCoverageVerification
+        run: sh .github/scripts/gradle-logged.sh build.log :vault-sdk:testDebugUnitTest vaultSdkCoverageVerification
+      - name: Dependency verification help
+        if: failure()
+        run: sh .github/scripts/dependency-verification-help.sh build.log
       - name: Upload SDK coverage report
         if: always() && matrix.api-level == 36 && (steps.attempt1.outcome == 'success' || steps.attempt2.outcome == 'success')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -3,6 +3,8 @@ package com.kyuri.vault.internal.concurrency
 import com.kyuri.vault.KyuriVault
 import com.kyuri.vault.VaultConfig
 import com.kyuri.vault.VaultState
+import com.kyuri.vault.entries.EntryRepository
+import com.kyuri.vault.internal.unusedEntryRepository
 import com.kyuri.vault.internal.DefaultPinKeypad
 import com.kyuri.vault.internal.UnusedVaultSession
 import com.kyuri.vault.internal.UnusedVaultSetup
@@ -29,6 +31,7 @@ class VaultConfigHolderTest {
         override val setup: VaultSetup = UnusedVaultSetup()
         override val keypad: PinKeypad = DefaultPinKeypad(pinLength = 6)
         override val session: VaultSession = UnusedVaultSession()
+        override val entries: EntryRepository = unusedEntryRepository()
     }
 
     private val mismatchMessage = "KyuriVault already created with a different VaultConfig"

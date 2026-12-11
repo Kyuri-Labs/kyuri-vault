@@ -164,7 +164,19 @@ The DB key (HKDF, `info = "kyuri/db/v1"`) already has 256 bits. If it were passe
 - The array is held for the session and **zeroed after the database is closed** on lock (the close runs on the `io` dispatcher; the zeroing happens after it returns). The 32-byte DB key and the hex intermediate buffers are zeroed as soon as the array is built.
 - The salt stays in the SQLCipher file header (default); no plaintext header is needed.
 - The proof that the bytes are interpreted as a raw key, and the open-time measurement, are instrumented tests (§11).
-- Opening with a wrong key maps the SQLCipher error to `VaultError.Storage(DATABASE)`. A `SQLiteFullException` raised while opening currently maps to `Storage(DATABASE)` as well; it becomes `Storage(DISK_FULL)` with the Room open path of change 4.
+- Opening with a wrong key maps the SQLCipher error to `VaultError.Storage(DATABASE)`. A `SQLiteFullException` raised while opening, or during a write, maps to `Storage(DISK_FULL)`; every other `SQLiteException` maps to `Storage(DATABASE)`. Nothing from the exception (message, path, SQL) reaches the error.
+
+**Session lifecycle** (`SessionStorage`, one per unlocked session, change `entries-core` design D2):
+
+1. **Open, lazily.** The first entry operation of the session opens the database under a `Mutex`. It derives the DB key and the field key from the session's Vault Key, builds the 67-byte raw key (which zeroes the 32-byte DB key at once) and opens Room over `sqlcipher-android`. The raw key array and the field key are kept for the session. A failed open zeroes both and the next operation retries it. Unlock itself opens nothing.
+2. **Leases.** Every operation holds a lease while it uses the database and runs as a child of the session job, so a lock cancels it. When the session ends, new leases are refused: the operation returns `Failure(Locked)` without touching the database.
+3. **Close.** `SessionHost.lock` moves the state to `Locked` first, then ends the session: the storage is marked closing, the session job is cancelled and the Vault Key is zeroed. The close runs in `vaultScope` on `io` when the last lease returns, then zeroes the raw key and releases the field key.
+4. **Close deadline.** The close waits for the leases for at most 2 s on the monotonic clock. At the deadline it closes the database and zeroes the keys even with a lease still held. This is safe because:
+   - the connection pool closes idle connections at once and a busy one when it is released, an uncommitted transaction on a closed connection is rolled back, and a closed instance opens no new connection (checked on `sqlcipher-android` itself by `CloseWithBusyConnectionInstrumentedTest`, on API 30 and 36);
+   - a commit attempted on the closed instance after the deadline fails with an `IllegalStateException` (observed on both API levels) and leaves no row, which the operation maps to `Locked`;
+   - SQLCipher uses the key only when a connection opens, so zeroing the array does not disturb a connection that is already open;
+   - the hung operation returns `Failure(Locked)` when it unblocks, because its session ended. Every operation running at the lock returns `Locked`, also one whose commit had finished (review H15): its entry is stored whole, never partially.
+5. **Wipe and reset** await the close (`awaitClosed`) before they delete the database files, so an open database is never deleted. After a lock the wait is at most the deadline.
 
 ## 3. Encrypted field format
 
@@ -203,6 +215,8 @@ All `*_enc` columns store a `BLOB` with this format:
 ```
 
 Each row of `entries` has exactly one detail row, the one matching its `type`.
+
+The `CHECK (...)` rules in the tables of §4.2 to §4.6 describe the constraints. Room cannot emit them, so the database enforces each one with a pair of triggers (§5); the rows of §11 test them.
 
 ### 4.2 `entries`
 
@@ -272,44 +286,44 @@ Rule: what is shown in the list, searched or validated without user intervention
 
 ## 5. Reference DDL
 
-Room generates the DDL from the entities. This is the equivalent, for review:
+Room generates the tables and the indices from the entities (§8). Room cannot emit `CHECK` clauses, and SQLite cannot add one to an existing table, so every `CHECK` rule of §4 is a pair of **triggers** instead, created in `RoomDatabase.Callback.onCreate` in the same transaction that creates the tables (change `entries-core`, design D3). This is the equivalent, for review:
 
 ```sql
-PRAGMA foreign_keys = ON;
-PRAGMA secure_delete = ON;
+-- Set on every open of the database (RoomDatabase.Callback.onOpen), per connection:
+PRAGMA foreign_keys = ON;   -- the ON DELETE CASCADE of the detail tables
+PRAGMA secure_delete = ON;  -- a deleted entry is overwritten, not just unlinked
 
 CREATE TABLE entries (
   id          TEXT    NOT NULL PRIMARY KEY,
-  type        TEXT    NOT NULL CHECK (type IN ('LOGIN','CARD','WIFI','NOTE')),
-  name        TEXT    NOT NULL CHECK (length(trim(name)) BETWEEN 1 AND 100),
+  type        TEXT    NOT NULL,
+  name        TEXT    NOT NULL,
   created_at  INTEGER NOT NULL,
-  updated_at  INTEGER NOT NULL CHECK (updated_at >= created_at)
+  updated_at  INTEGER NOT NULL
 );
-CREATE INDEX idx_entries_type       ON entries(type);
-CREATE INDEX idx_entries_name       ON entries(name COLLATE NOCASE);
-CREATE INDEX idx_entries_updated_at ON entries(updated_at DESC);
+CREATE INDEX index_entries_type       ON entries(type);
+CREATE INDEX index_entries_name       ON entries(name);
+CREATE INDEX index_entries_updated_at ON entries(updated_at);
 
 CREATE TABLE login_details (
   entry_id      TEXT NOT NULL PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
-  username      TEXT CHECK (username IS NULL OR length(username) <= 256),
+  username      TEXT,
   password_enc  BLOB NOT NULL
 );
 
 CREATE TABLE card_details (
   entry_id         TEXT    NOT NULL PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
-  holder_name      TEXT    NOT NULL CHECK (length(trim(holder_name)) BETWEEN 1 AND 100),
+  holder_name      TEXT    NOT NULL,
   card_number_enc  BLOB    NOT NULL,
-  card_last4       TEXT    NOT NULL CHECK (card_last4 GLOB '[0-9][0-9][0-9][0-9]'),
-  expiry_month     INTEGER NOT NULL CHECK (expiry_month BETWEEN 1 AND 12),
-  expiry_year      INTEGER NOT NULL CHECK (expiry_year BETWEEN 2000 AND 2099),
+  card_last4       TEXT    NOT NULL,
+  expiry_month     INTEGER NOT NULL,
+  expiry_year      INTEGER NOT NULL,
   cvv_enc          BLOB    NOT NULL
 );
 
 CREATE TABLE wifi_details (
   entry_id      TEXT NOT NULL PRIMARY KEY REFERENCES entries(id) ON DELETE CASCADE,
-  security      TEXT NOT NULL CHECK (security IN ('WPA3','WPA2','WEP','OPEN')),
-  password_enc  BLOB,
-  CHECK ((security = 'OPEN') = (password_enc IS NULL))
+  security      TEXT NOT NULL,
+  password_enc  BLOB
 );
 
 CREATE TABLE note_details (
@@ -318,35 +332,67 @@ CREATE TABLE note_details (
 );
 ```
 
+**Indices.** They are the plain ones of the entities: `type`, `name` and `updated_at`. SQLite scans an ascending index backwards for `ORDER BY updated_at DESC`, and `COLLATE NOCASE` would not help, because the search does not use SQL (§7).
+
+**Triggers.** Each rule below has a `BEFORE INSERT` trigger (`trg_<table>_<rule>_ins`) and a `BEFORE UPDATE` trigger (`trg_<table>_<rule>_upd`) of this form, which aborts the statement and writes nothing when the new row breaks the rule:
+
+```sql
+CREATE TRIGGER `trg_entries_name_ins` BEFORE INSERT ON `entries`
+WHEN NOT (length(trim(NEW.name)) BETWEEN 1 AND 100)
+BEGIN SELECT RAISE(ABORT, 'constraint failed: entries.name'); END;
+```
+
+| Table | Rule (`<rule>` in the name) | The row is rejected when |
+|---|---|---|
+| `entries` | `type` | `type` is not `LOGIN`, `CARD`, `WIFI` or `NOTE` |
+| `entries` | `name` | `length(trim(name))` is not 1 to 100 |
+| `entries` | `updated_at` | `updated_at < created_at` |
+| `login_details` | `username` | `username` is not `NULL` and is longer than 256 |
+| `card_details` | `holder_name` | `length(trim(holder_name))` is not 1 to 100 |
+| `card_details` | `card_last4` | `card_last4` does not match `GLOB '[0-9][0-9][0-9][0-9]'` |
+| `card_details` | `expiry_month` | `expiry_month` is not 1 to 12 |
+| `card_details` | `expiry_year` | `expiry_year` is not 2000 to 2099 |
+| `wifi_details` | `security` | `security` is not `WPA3`, `WPA2`, `WEP` or `OPEN` |
+| `wifi_details` | `password` | `(security = 'OPEN')` differs from `(password_enc IS NULL)` |
+
+That is 20 triggers. A rule fires only when its condition is true, never when it is `NULL`, the same as `CHECK`. The message holds only the table and the rule, never a value. The note limit of 64 KiB is checked by the domain layer (§6), since the column holds the ciphertext.
+
+Room's schema validation ignores triggers, and the exported schema (`schemas/`) does not record them, so matching the exported schema proves nothing about them. The instrumented helper `assertConstraints(db, version)` holds the expected trigger names of every schema version and compares them with `sqlite_master`; see §9.
+
+**Pragmas.** `foreign_keys` and `secure_delete` are connection settings, not stored in the file. `onOpen` sets both on the connection that opens the database, which is the one that every write uses in write-ahead logging (the other connections of the pool only read). An instrumented test reads both back on that connection.
+
 ## 6. Domain layer validations
 
-SQL `CHECK`s are the last barrier. Before that, the SDK validates and returns typed errors that the UI shows next to the field.
+The database triggers (§5) are the last barrier. Before that, the SDK validates and returns typed errors that the UI shows next to the field. Validation is pure and never builds a `String` from a secret: lengths, digits and byte counts are read from the characters in place. Lengths count Unicode code points, the same unit as SQLite's `length()`, so a draft that validates is never rejected by a trigger.
 
 | Field | Rule | Error |
 |---|---|---|
 | Name / Title | 1–100 characters after trimming spaces | `NameRequired`, `NameTooLong` |
 | Username (Login) | Optional, ≤ 256 | `UsernameTooLong` |
 | Password (Login) | 1–1024 characters | `PasswordRequired`, `PasswordTooLong` |
-| Cardholder | 1–100 characters | `HolderRequired` |
+| Cardholder | 1–100 characters after trimming (more than 100 is also `HolderRequired`: there is no separate error) | `HolderRequired` |
 | Card number | 12–19 digits after removing spaces and hyphens; passes Luhn | `CardNumberInvalid` |
-| Expiry | `MM/AA` or `MM/AAAA` format (`MM/YY`, `MM/YYYY`); month 1–12. An expired card is accepted with a warning | `ExpiryInvalid`, warning `CardExpired` |
+| Expiry | `MM/AA` (the year is 20AA) or `MM/AAAA` (only 2000–2099); month 1–12. A card is expired from the first day of the month after its expiry month, by the device date; an expired card is accepted with a warning | `ExpiryInvalid`, warning `CardExpired` |
 | CVV | 3 or 4 digits | `CvvInvalid` |
 | Security (Wi-Fi) | One of `WPA3`, `WPA2`, `WEP`, `OPEN` | `SecurityRequired` |
-| Password (Wi-Fi) | Required except `OPEN`. WPA2/WPA3: 8–63 printable ASCII characters, or 64 hexadecimal | `WifiPasswordRequired`, `WifiPasswordInvalid` |
+| Password (Wi-Fi) | Required except `OPEN` (an open network stores none). WPA2/WPA3: 8–63 printable ASCII characters, or 64 hexadecimal. WEP: required, plus the warning `WepObsolete` | `WifiPasswordRequired`, `WifiPasswordInvalid` |
 | Content (Note) | 1 character to 64 KiB in UTF-8 | `ContentRequired`, `ContentTooLong` |
+| Any text field, secret or not (name, username, holder, expiry, title, password, number, CVV, Wi-Fi password, note) | No unpaired UTF-16 surrogate: such text could not be stored exactly as typed. Checked before every other rule of the field, so the field gets only this error. Encoding to UTF-8 reports malformed input (`CodingErrorAction.REPORT`) and never replaces it; decoding a decrypted secret does the same and a blob that does not decode is `Storage(DATABASE)`. The error names the field only, never the content or the position | `InvalidCharacters` |
 
 ## 7. Main queries
 
 | Use | Query | Decrypts secrets |
 |---|---|---|
-| Vault list | `entries` ordered by `updated_at DESC`, with `username` and `card_last4` via `LEFT JOIN` for the subtitle | No |
-| Filter by type | `WHERE type = ?` | No |
-| Search | `WHERE name LIKE ? ESCAPE '\'` (and `username` for Login) | No |
-| Detail | Entry + its detail row | No; blobs are decrypted only when revealing or copying |
+| Vault list | One observed query: `entries` ordered by `updated_at DESC` (then `created_at DESC`, `rowid DESC`), with `username`, `card_last4` and `security` via `LEFT JOIN` for the subtitle. Room emits it again when any of the four tables changes | No |
+| Filter by type | In memory, on the rows of the list query: compares `EntryType` | No |
+| Search | In memory, on the rows of the list query: the query, the name and, for Logins, the username are normalized (Unicode NFD, combining marks `\p{Mn}` removed, `lowercase(Locale.ROOT)`) and compared with `contains`. `%` and `_` are literal. Each name is normalized once per emission | No |
+| Detail | One statement: the entry with `LEFT JOIN`s to the four detail tables, selecting only plaintext columns (`has_detail` and `has_wifi_password` replace the blobs) | No; blobs are decrypted only when revealing or copying |
 | Reveal or copy | Read a blob and decrypt it | Yes, after re-authentication |
 | Create / edit / delete | Transaction over `entries` and the detail table | Encrypts on write |
 
 Create and edit always run in **a single transaction** that touches `entries` and the detail table, so an entry is never left without its detail.
+
+**Why the search is not SQL.** SQLite `LIKE` is case-insensitive only for ASCII and never ignores accents, so "nandu" would not find "Ñandú", and Spanish is the primary language; `COLLATE NOCASE` has the same limit. In-memory matching also treats `%` and `_` literally with no escaping. A normalized search column would need another column kept in sync on every write, for no gain at this size. RNF-19 (1,000 entries listed and filtered in under 100 ms) is checked by an instrumented test on both CI API levels; if it ever fails, the fallback is a SQL prefilter by type.
 
 ## 8. Room entities
 
@@ -405,16 +451,17 @@ data class NoteDetailsEntity(
 )
 ```
 
-The entities are `internal` to the SDK. The app never sees them: it receives domain models where secrets are a `SecretRef` that is decrypted on demand.
+The enum columns use Room's built-in enum support (the constant name as `TEXT`) with the public `EntryType` and `WifiSecurity` of `com.kyuri.vault.entries`, so no `TypeConverter` is needed; renaming a constant is a schema change. The entities are `internal` to the SDK. The app never sees them: it receives domain models where secrets are a `SecretRef` that is decrypted on demand.
 
 The generated `equals`/`hashCode` of a `data class` compare `ByteArray` properties by reference, not by content. Entities are never compared with `==` for their encrypted columns; tests compare those columns with `contentEquals`.
 
-Room does not generate the `CHECK`s from §5: they are added in the initial migration with `db.execSQL`, and a test compares the exported schema with the expected one.
+Room does not generate the `CHECK`s of §4: they are the triggers of §5, created in `RoomDatabase.Callback.onCreate` (`VaultConstraints`), and the database also gets the DAO `EntryDao` (inserts, delete and the two reads of §7). The summary and detail queries return small row classes with no blob column, so listing and reading a detail can never decrypt. A test compares a fresh database with the exported schema (the identity hash and the indices), and `assertConstraints` compares its triggers with the expected names of its version.
 
 ## 9. Migrations and versioning
 
 - `exportSchema = true`, with the JSON files in `schemas/` inside the repository.
 - Initial schema version: `1`. Every change bumps the version and comes with a `Migration` and its test (`MigrationTestHelper`).
+- **Triggers in migrations.** The exported schema does not record triggers, and a migration that rebuilds a table (SQLite's way to change a column) drops the triggers of that table. Every migration therefore creates its triggers again, and its `MigrationTestHelper` test calls `assertConstraints(db, version)` (androidTest `SchemaAssertions.kt`) on the migrated database. The helper holds the full set of expected trigger names of each schema version, so a forgotten trigger fails the test. A new version adds its set to `EXPECTED_TRIGGERS` before the migration is written.
 - `fallbackToDestructiveMigration` is forbidden: in a vault, losing data on an update is unacceptable.
 - The `ver` byte of each blob (§3) allows changing the algorithm and re-encrypting in the background without touching the schema.
 
@@ -432,11 +479,18 @@ Room does not generate the `CHECK`s from §5: they are added in the initial migr
 
 | Test | Type | Verifies |
 |---|---|---|
-| The file contains no plaintext | Instrumented | A known name and password are searched in the bytes of `kyuri_vault.db`: they must not appear. |
+| The file contains no plaintext | Instrumented | Known secrets, note text and a name are searched in the bytes of the database file and its `-wal` (UTF-8, UTF-16LE and UTF-16BE), while open and after the lock: none may appear. A control scan of a plain SQLite file proves the scan finds a marker. |
 | The DB does not open with another key | Instrumented | Opening with a different passphrase fails. |
 | Field integrity | Unit | Altering one byte of a blob makes decryption fail. |
 | AAD | Unit | A blob copied to another entry or column does not decrypt. |
 | Unique IV | Unit | Two encryptions of the same value produce different blobs. |
+| Constraints (triggers) | Instrumented | A fresh database has the 20 triggers of schema version 1 (`assertConstraints`); removing any one makes the helper fail; one invalid row per rule is rejected on insert and on update, and the limits are accepted. |
+| Schema export | Instrumented | A fresh database has the identity hash of the exported `schemas/.../1.json` and the three indices. |
+| Pragmas | Instrumented | `foreign_keys` and `secure_delete` read back as 1 on the writing connection, after the first open and after a reopen. |
+| Read path without decryption | Instrumented | With a field cipher that throws on any use, listing, searching and reading every detail type succeed. |
+| Disk full | Instrumented | `PRAGMA max_page_count` forces `Storage(DISK_FULL)` on save and nothing is written. |
+| Lock during create | Instrumented | A lock racing `create` leaves the whole entry or nothing; a lock after the commit returns `Locked` with the entry stored whole. |
+| List and filter time (RNF-19) | Instrumented | 1,000 entries are listed and filtered in under 100 ms (median of 9 runs after warm-up) on API 30 and 36. |
 | Wi-Fi `CHECK` | Instrumented | `OPEN` with a password, or `WPA2` without one, are rejected. |
 | Cascade | Instrumented | Deleting an entry deletes its detail. |
 | Transactionality | Instrumented | If the detail insert fails, no row is left in `entries`. |

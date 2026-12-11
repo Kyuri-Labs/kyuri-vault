@@ -18,6 +18,12 @@ internal fun PrimaryButton(text: String, onClick: () -> Unit, modifier: Modifier
     KyuriButton(text, onClick, ButtonTone.PRIMARY, modifier, enabled)
 }
 
+/** Full-width green button for the confirming action of a form ("Guardar"). Black on it: 11.93:1. */
+@Composable
+internal fun ConfirmButton(text: String, onClick: () -> Unit, modifier: Modifier = Modifier, enabled: Boolean = true) {
+    KyuriButton(text, onClick, ButtonTone.CONFIRM, modifier, enabled)
+}
+
 /** Full-width grey button for the secondary action of a screen (back, cancel). Black on it: 14.88:1. */
 @Composable
 internal fun SecondaryButton(
@@ -45,6 +51,7 @@ private enum class ButtonTone(val container: Color, val content: Color) {
     PRIMARY(Color.Black, Color.White),
     SECONDARY(KyuriColors.KeyGrey, Color.Black),
     DESTRUCTIVE(KyuriColors.Destructive, Color.White),
+    CONFIRM(KyuriColors.ConfirmGreen, Color.Black),
 }
 
 @Composable

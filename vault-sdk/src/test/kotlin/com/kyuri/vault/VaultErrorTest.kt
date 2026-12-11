@@ -1,5 +1,6 @@
 package com.kyuri.vault
 
+import com.kyuri.vault.entries.ValidationReport
 import com.kyuri.vault.setup.TrivialPinReason
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
@@ -57,6 +58,7 @@ class VaultErrorTest {
                 VaultError.PinMismatch,
                 VaultError.WeakPin(null),
                 VaultError.UnrecoverableNotAcknowledged,
+                VaultError.Validation(ValidationReport(emptyList(), emptyList())),
                 VaultError.NotFound,
                 VaultError.KeyInvalidated,
                 VaultError.IntegrityFailure,
@@ -78,6 +80,7 @@ class VaultErrorTest {
                     VaultError.PinMismatch -> "PinMismatch"
                     is VaultError.WeakPin -> "WeakPin"
                     VaultError.UnrecoverableNotAcknowledged -> "UnrecoverableNotAcknowledged"
+                    is VaultError.Validation -> "Validation"
                     VaultError.NotFound -> "NotFound"
                     VaultError.KeyInvalidated -> "KeyInvalidated"
                     VaultError.IntegrityFailure -> "IntegrityFailure"

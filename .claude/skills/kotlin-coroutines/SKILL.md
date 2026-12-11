@@ -146,11 +146,12 @@ Never `catch (e: Exception)` here: it would swallow `CancellationException`. If 
 private val _state = MutableStateFlow<VaultState>(VaultState.Initializing)
 override val state: StateFlow<VaultState> = _state.asStateFlow()
 
-// Lists only exist while unlocked; on lock the flow switches away from the closed DB.
-override fun observeSummaries(query: EntryQuery): Flow<List<EntrySummary>> =
+// Lists only exist while unlocked; on lock the flow switches away from the closed DB. A failure to open or read the
+// database is a typed `Failure`, never an empty list.
+override fun observeSummaries(query: EntryQuery): Flow<VaultResult<List<EntrySummary>>> =
     state.map { it is VaultState.Unlocked }
         .distinctUntilChanged()
-        .flatMapLatest { unlocked -> if (unlocked) dao.observeSummaries(query) else flowOf(emptyList()) }
+        .flatMapLatest { unlocked -> if (unlocked) summaries(query) else flowOf(VaultResult.Success(emptyList())) }
 ```
 
 ViewModels: `stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), initial)`; collect in Compose with `collectAsStateWithLifecycle()`.

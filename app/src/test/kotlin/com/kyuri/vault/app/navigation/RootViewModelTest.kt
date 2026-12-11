@@ -3,6 +3,8 @@ package com.kyuri.vault.app.navigation
 import com.kyuri.vault.Lockout
 import com.kyuri.vault.UnrecoverableReason
 import com.kyuri.vault.VaultState
+import com.kyuri.vault.app.messages.UserMessage
+import com.kyuri.vault.app.messages.UserMessages
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,6 +13,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
@@ -30,9 +33,11 @@ class RootViewModelTest {
         Dispatchers.resetMain()
     }
 
+    private val messages = UserMessages()
+
     private fun viewModel(initial: VaultState): Pair<RootViewModel, MutableStateFlow<VaultState>> {
         val state = MutableStateFlow(initial)
-        return RootViewModel(state) to state
+        return RootViewModel(state, messages) to state
     }
 
     @Test
@@ -198,5 +203,161 @@ class RootViewModelTest {
             state.value = it
             assertEquals(1, vm.backStack.size)
         }
+    }
+
+    @Test
+    fun `the vault stack holds the create form and a detail above the list`() {
+        val (vm, _) = viewModel(VaultState.Unlocked)
+
+        vm.navigate(EntryCreate)
+        assertEquals(listOf(Vault, EntryCreate), vm.backStack)
+
+        vm.back()
+        vm.navigate(EntryDetail("a"))
+        assertEquals(listOf(Vault, EntryDetail("a")), vm.backStack)
+    }
+
+    @Test
+    fun `back from a form or a detail returns to the vault list`() {
+        val (vm, _) = viewModel(VaultState.Unlocked)
+        vm.navigate(EntryCreate)
+        vm.back()
+        assertEquals(listOf(Vault), vm.backStack)
+
+        vm.navigate(EntryDetail("a"))
+        vm.back()
+        assertEquals(listOf(Vault), vm.backStack)
+    }
+
+    @Test
+    fun `a lock while registering replaces the stack with the unlock screen`() {
+        val (vm, state) = viewModel(VaultState.Unlocked)
+        vm.navigate(EntryCreate)
+
+        state.value = locked
+
+        assertEquals(listOf(Unlock), vm.backStack)
+    }
+
+    @Test
+    fun `a lock while viewing a detail replaces the stack with the unlock screen`() {
+        val (vm, state) = viewModel(VaultState.Unlocked)
+        vm.navigate(EntryDetail("a"))
+
+        state.value = locked
+
+        assertEquals(listOf(Unlock), vm.backStack)
+    }
+
+    @Test
+    fun `the unlock after a discarded form shows the vault list, never the form`() {
+        val (vm, state) = viewModel(VaultState.Unlocked)
+        vm.navigate(EntryCreate)
+        state.value = locked
+
+        state.value = VaultState.Unlocked
+
+        assertEquals(listOf(Vault), vm.backStack)
+    }
+
+    @Test
+    fun `the unlock after a discarded detail shows the vault list, never the detail`() {
+        val (vm, state) = viewModel(VaultState.Unlocked)
+        vm.navigate(EntryDetail("a"))
+        state.value = locked
+
+        state.value = VaultState.Unlocked
+
+        assertEquals(listOf(Vault), vm.backStack)
+    }
+
+    @Test
+    fun `entry keys are ignored while the vault is locked`() {
+        val (vm, _) = viewModel(locked)
+
+        vm.navigate(EntryCreate)
+        vm.navigate(EntryDetail("a"))
+
+        assertEquals(listOf(Unlock), vm.backStack)
+    }
+
+    @Test
+    fun `a late push of an entry key after the lock is ignored`() {
+        val (vm, state) = viewModel(VaultState.Unlocked)
+        state.value = locked
+
+        vm.navigate(EntryDetail("a"))
+
+        assertEquals(listOf(Unlock), vm.backStack)
+    }
+
+    @Test
+    fun `opening the same detail twice keeps one entry and another id stacks`() {
+        val (vm, _) = viewModel(VaultState.Unlocked)
+
+        vm.navigate(EntryDetail("a"))
+        vm.navigate(EntryDetail("a"))
+        assertEquals(listOf(Vault, EntryDetail("a")), vm.backStack)
+
+        vm.navigate(EntryDetail("b"))
+        assertEquals(listOf(Vault, EntryDetail("a"), EntryDetail("b")), vm.backStack)
+    }
+
+    // --- A notice never survives a lock ----------------------------------------------------------------------------
+
+    @Test
+    fun `a pending notice survives while the vault stays unlocked`() {
+        val (vm, _) = viewModel(VaultState.Unlocked)
+        vm.navigate(EntryDetail("a"))
+
+        messages.post(UserMessage.ENTRY_DELETED)
+        vm.back()
+
+        assertEquals(UserMessage.ENTRY_DELETED, messages.pending.value)
+    }
+
+    @Test
+    fun `a lock drops the pending notice so it cannot show after the next unlock`() {
+        val (_, state) = viewModel(VaultState.Unlocked)
+        messages.post(UserMessage.ENTRY_DELETED)
+
+        state.value = locked
+        assertNull(messages.pending.value)
+
+        state.value = VaultState.Unlocked
+        assertNull(messages.pending.value)
+    }
+
+    @Test
+    fun `leaving unlocked for any other state drops the pending notice`() {
+        listOf(locked, unrecoverable, VaultState.NotCreated, VaultState.Initializing).forEach { next ->
+            val (_, state) = viewModel(VaultState.Unlocked)
+            messages.post(UserMessage.ENTRY_DELETED)
+
+            state.value = next
+
+            assertNull(messages.pending.value, "after $next")
+        }
+    }
+
+    @Test
+    fun `a lockout update inside locked also leaves nothing pending`() {
+        val (_, state) = viewModel(locked)
+        messages.post(UserMessage.ENTRY_DELETED)
+
+        state.value = locked.copy(biometricInvalidated = true)
+
+        assertNull(messages.pending.value)
+    }
+
+    @Test
+    fun `a notice posted after the unlock is kept`() {
+        val (_, state) = viewModel(VaultState.Unlocked)
+        state.value = locked
+        state.value = VaultState.Unlocked
+
+        messages.post(UserMessage.ENTRY_DELETED)
+
+        assertEquals(UserMessage.ENTRY_DELETED, messages.pending.value)
     }
 }

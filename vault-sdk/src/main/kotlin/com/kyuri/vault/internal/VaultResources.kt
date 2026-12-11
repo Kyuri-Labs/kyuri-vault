@@ -5,6 +5,7 @@ import com.kyuri.vault.internal.crypto.VaultKeyWrapper
 import com.kyuri.vault.internal.keys.KeysStorage
 import com.kyuri.vault.internal.keystore.KeystoreKey
 import com.kyuri.vault.internal.keystore.MacKeystoreKey
+import com.kyuri.vault.internal.storage.DatabaseOpener
 import com.kyuri.vault.internal.storage.VaultFiles
 
 /**
@@ -12,6 +13,7 @@ import com.kyuri.vault.internal.storage.VaultFiles
  * hierarchy that uses them. They are resolved lazily on `io` (building the paths can create directories) and are
  * interfaces or injectable so that unit tests can replace the file system, the Keystore and the native Argon2.
  */
+@Suppress("LongParameterList") // one member per device resource, built together in one place
 internal class VaultResources(
     val keys: KeysStorage,
     val databaseFiles: VaultFiles,
@@ -19,4 +21,5 @@ internal class VaultResources(
     val attemptsKey: MacKeystoreKey,
     val hierarchy: KeyHierarchy,
     val wrapper: VaultKeyWrapper = VaultKeyWrapper(),
+    val databaseOpener: DatabaseOpener = DatabaseOpener.Unavailable,
 )

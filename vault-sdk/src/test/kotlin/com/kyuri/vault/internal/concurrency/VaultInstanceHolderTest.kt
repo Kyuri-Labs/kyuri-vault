@@ -2,6 +2,8 @@ package com.kyuri.vault.internal.concurrency
 
 import com.kyuri.vault.KyuriVault
 import com.kyuri.vault.VaultState
+import com.kyuri.vault.entries.EntryRepository
+import com.kyuri.vault.internal.unusedEntryRepository
 import com.kyuri.vault.internal.DefaultPinKeypad
 import com.kyuri.vault.internal.UnusedVaultSession
 import com.kyuri.vault.internal.UnusedVaultSetup
@@ -27,6 +29,7 @@ class VaultInstanceHolderTest {
         override val setup: VaultSetup = UnusedVaultSetup()
         override val keypad: PinKeypad = DefaultPinKeypad(pinLength = 6)
         override val session: VaultSession = UnusedVaultSession()
+        override val entries: EntryRepository = unusedEntryRepository()
     }
 
     @BeforeEach

@@ -3,6 +3,7 @@ package com.kyuri.vault.app
 import android.content.Context
 import com.kyuri.vault.KyuriVault
 import com.kyuri.vault.VaultState
+import com.kyuri.vault.entries.EntryRepository
 import com.kyuri.vault.keypad.PinKeypad
 import com.kyuri.vault.session.VaultSession
 import com.kyuri.vault.setup.VaultSetup
@@ -36,4 +37,7 @@ object VaultModule {
 
     @Provides
     fun provideVaultSession(vault: KyuriVault): VaultSession = vault.session
+
+    @Provides
+    fun provideEntryRepository(vault: KyuriVault): EntryRepository = vault.entries
 }
