@@ -57,6 +57,7 @@ internal object TestTags {
     const val ENTRY_FORM_DISCARD_DISMISS = "entry_form_discard_dismiss"
 
     /** Prefix of the type tiles of the Register screen: `entry_form_type_CARD`. */
+    const val ENTRY_FORM_BODY = "entry_form_body"
     const val ENTRY_FORM_TYPE_PREFIX = "entry_form_type_"
 
     /** Prefix of the Wi-Fi security tiles of the Register screen: `entry_form_security_WPA2`. */

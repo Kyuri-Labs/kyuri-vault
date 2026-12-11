@@ -6,6 +6,7 @@ import com.kyuri.vault.app.ui.TestTags
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
+import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiObject2
@@ -118,9 +119,15 @@ class MinifiedSmokeTest {
         )
     }
 
-    /** Focuses the field with [tag] and sets its text. */
+    /**
+     * Focuses the field with [tag] and sets its text. With the keyboard open the form shrinks above it, and UiAutomator
+     * only sees what is on screen, so a lower field is reached by scrolling the form body.
+     */
     private fun UiDevice.typeInto(tag: String, value: String) {
-        val field = wait(Until.findObject(By.res(tag).enabled(true)), TIMEOUT_MS)
+        val selector = By.res(tag).enabled(true)
+        val body = wait(Until.findObject(By.res(TestTags.ENTRY_FORM_BODY)), TIMEOUT_MS)
+        assertNotNull("The form body was not found", body)
+        val field = findObject(selector) ?: body.scrollUntil(Direction.DOWN, Until.findObject(selector))
         assertNotNull("Field '$tag' not found", field)
         field.click()
         field.text = value

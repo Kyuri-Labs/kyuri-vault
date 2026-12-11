@@ -3,6 +3,8 @@ package com.kyuri.vault.app.vault
 import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -80,8 +82,11 @@ class VaultScreenTest {
 
     private fun string(id: Int, vararg args: Any) = context.getString(id, *args)
 
+    private lateinit var focusManager: FocusManager
+
     private fun setScreen(handle: SavedStateHandle = SavedStateHandle()) {
         composeRule.setContent {
+            focusManager = LocalFocusManager.current
             val vm = remember { VaultViewModel(session, entries, messages, handle) }
             val state by vm.state.collectAsState()
             KyuriTheme {
@@ -202,6 +207,8 @@ class VaultScreenTest {
 
         chip(R.string.vault_filter_all).assertIsSelected()
         composeRule.onNodeWithText(string(R.string.vault_search_hint)).assertIsDisplayed()
+        // The search keeps the keyboard open; on a small screen it leaves room for one row of the lazy list.
+        composeRule.runOnUiThread { focusManager.clearFocus() }
         composeRule.waitForIdle()
         items().assertCountEquals(2)
     }
@@ -300,6 +307,10 @@ class VaultScreenTest {
             summary("7", EntryType.WIFI, "Oficina", EntrySubtitle.Network(WifiSecurity.WPA2)),
         )
 
+        // Checked first: the lazy list drops the first row once it scrolls towards the last ones.
+        val loginLabel = hasText(string(R.string.entry_type_login)) and hasAnyAncestor(hasTestTag(TestTags.VAULT_ITEM))
+        composeRule.onAllNodes(loginLabel, useUnmergedTree = true).assertCountEquals(1)
+        composeRule.assertClickablesAreAccessible()
         listOf("ana", string(R.string.vault_subtitle_card, "4417"), "WPA3", "WPA2", "WEP")
             .plus(string(R.string.vault_subtitle_wifi_open))
             .forEach { text ->
@@ -307,9 +318,6 @@ class VaultScreenTest {
                 composeRule.onNodeWithTag(TestTags.VAULT_LIST).performScrollToNode(hasText(text))
                 composeRule.onNodeWithText(text).assertIsDisplayed()
             }
-        val loginLabel = hasText(string(R.string.entry_type_login)) and hasAnyAncestor(hasTestTag(TestTags.VAULT_ITEM))
-        composeRule.onAllNodes(loginLabel, useUnmergedTree = true).assertCountEquals(1)
-        composeRule.assertClickablesAreAccessible()
     }
 
     @Test

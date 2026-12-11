@@ -1,7 +1,11 @@
 package com.kyuri.vault.app.register
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.res.Configuration
 import android.view.View
+import android.view.WindowManager
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import androidx.annotation.StringRes
@@ -13,6 +17,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusManager
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -104,10 +110,12 @@ class EntryFormScreenTest {
     private fun string(id: Int, vararg args: Any) = context.getString(id, *args)
 
     private lateinit var composeView: View
+    private lateinit var focusManager: FocusManager
 
     private fun setForm(revealLastTyped: Boolean = false) {
         composeRule.setContent {
             composeView = LocalView.current
+            focusManager = LocalFocusManager.current
             val model = remember { EntryFormViewModel(session, entries, vaultState) }
             vm = model
             backDispatcher = checkNotNull(LocalOnBackPressedDispatcherOwner.current).onBackPressedDispatcher
@@ -121,6 +129,17 @@ class EntryFormScreenTest {
                 )
             }
         }
+        // The app resizes its window for the keyboard (adjustResize plus the safeDrawing insets). The test host does
+        // not, so the system would pan it and push the header off a small screen while a field is focused.
+        composeRule.runOnUiThread {
+            composeView.hostActivity().window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
+        }
+    }
+
+    private fun View.hostActivity(): Activity {
+        var current: Context = context
+        while (current !is Activity) current = (current as ContextWrapper).baseContext
+        return current
     }
 
     private fun EntryFormViewModel.testActions(onBack: () -> Unit) = EntryFormActions(
@@ -159,6 +178,16 @@ class EntryFormScreenTest {
 
     private fun tile(type: EntryType) = tag(TestTags.ENTRY_FORM_TYPE_PREFIX + type.name).performScrollTo()
 
+    /**
+     * Taps a type tile the way a user would after closing the keyboard. With a field focused on a small screen, the
+     * keyboard leaves the tiles above the visible area and the focused field keeps itself in view, so a scroll to the
+     * tile is undone and the tap misses.
+     */
+    private fun selectType(type: EntryType) {
+        composeRule.runOnUiThread { focusManager.clearFocus() }
+        tile(type).performClick()
+    }
+
     private fun fillValidLogin() {
         type(TestTags.ENTRY_FORM_NAME, "Banco")
         type(TestTags.ENTRY_FORM_PASSWORD, "s3cret")
@@ -171,7 +200,7 @@ class EntryFormScreenTest {
         setForm()
         fillValidLogin()
 
-        tile(EntryType.CARD).performClick()
+        selectType(EntryType.CARD)
 
         tag(TestTags.ENTRY_FORM_NAME).assertTextContains("Banco")
         composeRule.onNodeWithText(string(R.string.entry_form_title_card)).assertIsDisplayed()
@@ -180,7 +209,7 @@ class EntryFormScreenTest {
         composeRule.waitForIdle()
         assertFalse(vm.secrets.anyNotEmpty())
         // Back on Login the password is empty, not restored.
-        tile(EntryType.LOGIN).performClick()
+        selectType(EntryType.LOGIN)
         assertEquals(0, vm.secrets.loginPassword.text.length)
         tag(TestTags.ENTRY_FORM_SAVE).assertIsNotEnabled()
         composeRule.assertClickablesAreAccessible()
@@ -200,7 +229,7 @@ class EntryFormScreenTest {
     @Test
     fun aCardNumberThatFailsTheCheckShowsItsErrorAndDisablesSave() {
         setForm()
-        tile(EntryType.CARD).performClick()
+        selectType(EntryType.CARD)
         type(TestTags.ENTRY_FORM_NAME, "Visa")
         type(TestTags.ENTRY_FORM_HOLDER, "ANA PEREZ")
         type(TestTags.ENTRY_FORM_CARD_NUMBER, "4111111111111112")
@@ -312,7 +341,7 @@ class EntryFormScreenTest {
     @Test
     fun anOpenNetworkHidesThePasswordField() {
         setForm()
-        tile(EntryType.WIFI).performClick()
+        selectType(EntryType.WIFI)
         tag(TestTags.ENTRY_FORM_SECURITY_PREFIX + WifiSecurity.WPA2.name).performScrollTo().performClick()
         tag(TestTags.ENTRY_FORM_WIFI_PASSWORD).assertIsDisplayed()
         type(TestTags.ENTRY_FORM_WIFI_PASSWORD, "12345678")
@@ -328,7 +357,7 @@ class EntryFormScreenTest {
     @Test
     fun aWifiWithoutSecurityAsksToChooseOneAndWepWarnsWithoutBlocking() {
         setForm()
-        tile(EntryType.WIFI).performClick()
+        selectType(EntryType.WIFI)
         type(TestTags.ENTRY_FORM_NAME, "Casa")
 
         assertShownAfterScroll(R.string.entry_form_error_security_required)
@@ -351,7 +380,7 @@ class EntryFormScreenTest {
             )
         }
         setForm()
-        tile(EntryType.CARD).performClick()
+        selectType(EntryType.CARD)
         type(TestTags.ENTRY_FORM_NAME, "Visa")
         type(TestTags.ENTRY_FORM_HOLDER, "ANA")
 
@@ -362,7 +391,7 @@ class EntryFormScreenTest {
     @Test
     fun theNoteCounterShowsTheSizeAgainstTheLimit() {
         setForm()
-        tile(EntryType.NOTE).performClick()
+        selectType(EntryType.NOTE)
         val format = NumberFormat.getIntegerInstance()
         tag(TestTags.ENTRY_FORM_NOTE_COUNTER)
             .assertTextContains(string(R.string.entry_form_note_counter, format.format(0), format.format(65536)))
@@ -377,7 +406,7 @@ class EntryFormScreenTest {
     @Test
     fun theNoteTitleIsLabelledAsATitle() {
         setForm()
-        tile(EntryType.NOTE).performClick()
+        selectType(EntryType.NOTE)
 
         composeRule.onNode(hasText(string(R.string.entry_form_label_note_title))).assertIsDisplayed()
         composeRule.onNodeWithText(string(R.string.entry_form_title_note)).assertIsDisplayed()
@@ -507,14 +536,14 @@ class EntryFormScreenTest {
         setForm()
         assertTrue(imeOptionsOf(TestTags.ENTRY_FORM_PASSWORD) and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0)
 
-        tile(EntryType.CARD).performClick()
+        selectType(EntryType.CARD)
         assertTrue(imeOptionsOf(TestTags.ENTRY_FORM_CVV) and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0)
     }
 
     @Test
     fun theNoteFieldAsksTheKeyboardNotToLearn() {
         setForm()
-        tile(EntryType.NOTE).performClick()
+        selectType(EntryType.NOTE)
 
         assertTrue(imeOptionsOf(TestTags.ENTRY_FORM_NOTE_CONTENT) and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0)
     }

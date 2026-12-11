@@ -146,7 +146,11 @@ internal fun EntryFormScreen(
         ) {
             Header(state.type, onBack = requestBack)
             Column(
-                modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .testTag(TestTags.ENTRY_FORM_BODY),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 TypeSelector(state.type, enabled = !state.saving, onSelect = actions.onTypeSelected)
